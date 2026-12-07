@@ -310,3 +310,11 @@ Deno.test("fallback model: used only for the last attempt, only after transient 
   assertEquals(llmConfig("coach", (k) => ({ GEMINI_API_KEY: "k" } as Record<string, string>)[k]).fallbackModel, undefined);
   assertEquals(llmConfig("coach", (k) => ({ GEMINI_API_KEY: "k", GEMINI_FALLBACK_MODEL: "gemini-backup" } as Record<string, string>)[k]).fallbackModel, "gemini-backup");
 });
+
+Deno.test("quota errors say when the key is on Google's free tier (owner check for paid billing)", () => {
+  const free = classifyGeminiError(429, { error: { status: "RESOURCE_EXHAUSTED", details: [{ "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+    violations: [{ quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier", quotaMetric: "generativelanguage.googleapis.com/generate_content_free_tier_requests" }] }] } });
+  assertEquals([free.code, /free_tier$/.test(free.message)], ["quota", true]);
+  const paid = classifyGeminiError(429, { error: { details: [{ "@type": "x.QuotaFailure", violations: [{ quotaId: "GenerateRequestsPerMinutePerProjectPerModel" }] }] } });
+  assertEquals([paid.code, /free_tier/.test(paid.message)], ["rate_limit", false]);
+});

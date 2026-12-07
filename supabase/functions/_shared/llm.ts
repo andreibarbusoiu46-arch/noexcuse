@@ -218,7 +218,9 @@ export function classifyGeminiError(status: number, body: unknown): { code: LlmE
     const ids = (quota?.violations ?? []).map((v) => `${v.quotaId ?? ""} ${v.quotaMetric ?? ""}`).join(" ");
     // Daily or billing quotas won't recover within this request; per-minute limits will.
     const daily = /PerDay|per_day|billing/i.test(ids) || (/billing|exceeded your current quota/i.test(e?.message ?? "") && !/PerMinute|per_minute/i.test(ids));
-    return daily ? { code: "quota", retryable: false, message: msg } : { code: "rate_limit", retryable: true, retryAfterMs: delay, message: msg };
+    // Google names free-tier quotas "...FreeTier...": a sign the key's project has no billing (owner check).
+    const tier = /FreeTier|free_tier/i.test(ids) ? " free_tier" : "";
+    return daily ? { code: "quota", retryable: false, message: msg + tier } : { code: "rate_limit", retryable: true, retryAfterMs: delay, message: msg + tier };
   }
   if (status === 401 || status === 403) return { code: "auth", retryable: false, message: msg };
   if (status === 400 && /API key/i.test(e?.message ?? "")) return { code: "auth", retryable: false, message: msg };
@@ -420,7 +422,8 @@ export async function recordUsage(
     feature: row.feature,
     provider,
     model,
-    status: r ? "ok" : e?.code ?? "error",
+    // "quota_free_tier": a quota hit on Google's free tier (the key's project has no billing).
+    status: r ? "ok" : e ? (e.code === "quota" && / free_tier$/.test(e.message) ? "quota_free_tier" : e.code) : "error",
     http_status: e?.status ?? null,
     input_tokens: u?.input ?? null,
     output_tokens: u?.output ?? null,
