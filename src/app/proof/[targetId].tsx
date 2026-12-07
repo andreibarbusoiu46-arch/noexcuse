@@ -123,7 +123,7 @@ export default function Proof() {
       const status = e instanceof ApiError ? e.status : 0;
       // The response was lost (connection dropped, gateway error) or the session reads as used: the server may
       // already have the proof. Never ask for new photos when it does, and never drop the photos when it doesn't.
-      if (code === 'network' || code === 'capture_used' || status >= 502) {
+      if (code === 'network' || code === 'capture_used' || code === 'storage_error' || status >= 502) {
         const sid = session.current?.s.session_id;
         const received = sid ? await api.proofForSession(sid).catch(() => undefined) : null;
         if (received) {
@@ -133,10 +133,10 @@ export default function Proof() {
           void refreshProfile();
           return;
         }
-        if (received === undefined || code === 'network' || status >= 502) {
+        if (received === undefined || code !== 'capture_used') {
           // Not received (or we can't tell yet): keep the photos; the session is still valid if unused.
           haptics.warning();
-          setNotice(t.proof.keptOffline);
+          setNotice(code === 'network' ? t.proof.keptOffline : t.proof.keptServer);
           setPhase({ k: 'review' });
           return;
         }

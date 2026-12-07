@@ -83,6 +83,16 @@ const challenges: Challenge[] = [
     progress: { done: 9, lost: 1, left: 16, required: 26, allowed_misses: 3, misses_left: 2, percent: 35, days_remaining: 19, today: new Date().toISOString().slice(0, 10) } },
 ];
 
+const demoLost = new Set<string>();
+let demoFailUsed = false;
+function demoFailOnce(): 'network' | 'lost' | 'server' | null {
+  if (demoFailUsed || typeof window === 'undefined' || !window.location?.search) return null;
+  const f = new URLSearchParams(window.location.search).get('fail');
+  if (f !== 'network' && f !== 'lost' && f !== 'server') return null;
+  demoFailUsed = true;
+  return f;
+}
+
 export const demoApi: Api = {
   getProfile: async () => ({ ...profile }),
   updateProfile: async (patch) => { Object.assign(profile, patch); },
@@ -120,8 +130,14 @@ export const demoApi: Api = {
     if (Date.now() > due + 15 * MIN) throw new ApiError('window_closed', 'The window has closed.', 410);
     return { session_id: id(), expires_at: at(3), window_opens_at: new Date(due - 15 * MIN).toISOString(), window_closes_at: new Date(due + 15 * MIN).toISOString(), server_time: new Date().toISOString() };
   },
-  proofForSession: async () => null,
-  verifyProof: async (): Promise<VerdictResult> => {
+  // ?fail=network|lost|server simulates, once, a dropped connection (proof not received), a lost response
+  // (proof received) or a server-side storage failure — so recovery can be tested in a browser.
+  proofForSession: async (sid) => (demoLost.has(sid) ? { id: `p-${sid}`, outcome: 'processing' } : null),
+  verifyProof: async (sid): Promise<VerdictResult> => {
+    const f = demoFailOnce();
+    if (f === 'network') { await sleep(600); throw new ApiError('network', 'No connection. Check your internet and try again.', 0); }
+    if (f === 'lost') { await sleep(600); demoLost.add(sid); throw new ApiError('network', 'No connection. Check your internet and try again.', 0); }
+    if (f === 'server') { await sleep(600); throw new ApiError('storage_error', 'Could not store the evidence. Nothing was counted — submit the same photos again.', 503); }
     await sleep(2600);
     const t = targets.find((x) => x.id === 't-run')!;
     if (t.status === 'pending') { t.status = 'verified'; profile.total_points += 50; habits[1].current_streak += 1; }

@@ -244,6 +244,40 @@ const dismissOk = async (p) => { const ok = p.getByRole('button', { name: 'OK' }
     return `verdict "${v}"`;
   });
 
+  const twoShotsAndSubmit = async (p, q) => {
+    await go(p, `/proof/t-run?${q}`);
+    await see(p, 'Photo 1 of 2');
+    await p.waitForTimeout(1200);
+    const shoot = p.getByRole('button', { name: 'Take proof photo' });
+    await shoot.click(); await see(p, 'Photo 2 of 2'); await p.waitForTimeout(700);
+    await shoot.click(); await p.waitForTimeout(1000);
+    await btn(p, 'Submit for verification').click();
+    await p.waitForTimeout(1800);
+  };
+
+  await journey('Proof recovery: connection drops before the proof arrives — photos kept, resubmit verifies', async (p) => {
+    await twoShotsAndSubmit(p, 'fail=network');
+    await see(p, 'Your photos are kept');
+    await btn(p, 'Submit for verification').click();
+    await p.waitForTimeout(3500);
+    if (!/Done\. No excuses\./.test(await body(p))) throw new Error('resubmission with the same photos did not verify');
+    return 'notice shown, same photos resubmitted, verified';
+  });
+
+  await journey('Proof recovery: response lost after the server got the proof — no new photos asked', async (p) => {
+    await twoShotsAndSubmit(p, 'fail=lost');
+    await see(p, 'Your proof was received.');
+    if (await p.getByRole('button', { name: 'Take proof photo' }).filter({ visible: true }).count()) throw new Error('camera offered again');
+    return '"received" screen, no retake';
+  });
+
+  await journey('Proof recovery: server storage failure — nothing counted, photos kept for resubmission', async (p) => {
+    await twoShotsAndSubmit(p, 'fail=server');
+    await see(p, 'nothing was counted');
+    if (!(await btn(p, 'Submit for verification').count())) throw new Error('cannot resubmit');
+    return 'notice shown; submit offered with the same photos';
+  });
+
   await journey('A settled target cannot be proved again', async (p) => {
     await go(p, '/proof/t-shower');
     await p.waitForTimeout(1500);
