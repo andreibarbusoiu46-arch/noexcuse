@@ -287,3 +287,26 @@ Deno.test("privacy: an evidence request carries only the commitment, times, rule
   assert(!/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(text));
   assert(!/display.?name|username|user_id/i.test(text));
 });
+
+Deno.test("fallback model: used only for the last attempt, only after transient failures of the main model", async () => {
+  const seen: string[] = [];
+  const overloaded: typeof fetch = (url) => {
+    const m = /models\/([^:]+):/.exec(String(url))![1];
+    seen.push(m);
+    return m === "gemini-backup" ? respond(200, gem("ok")) : respond(503, { error: { status: "UNAVAILABLE", message: "The model is overloaded." } });
+  };
+  const fb: LlmConfig = { ...cfg, fallbackModel: "gemini-backup" };
+  const r = await llmCall({ feature: "coach", system: "s", parts: [{ text: "x" }] }, { config: fb, fetchImpl: overloaded, sleep: noSleep });
+  assertEquals([r.text, r.model, r.attempts], ["ok", "gemini-backup", 3]);
+  assertEquals(seen, ["gemini-test", "gemini-test", "gemini-backup"]);
+
+  // A quota (billing) error is not transient: no fallback, fail fast.
+  const models: string[] = [];
+  const quota: typeof fetch = (url) => { models.push(String(url)); return respond(429, { error: { message: "billing", details: [{ "@type": "x.QuotaFailure", violations: [{ quotaId: "PerDay" }] }] } }); };
+  await assertRejects(() => llmCall({ feature: "coach", system: "s", parts: [{ text: "x" }] }, { config: fb, fetchImpl: quota, sleep: noSleep }), LlmError);
+  assertEquals(models.length, 1);
+
+  // Without a fallback configured, behaviour is unchanged.
+  assertEquals(llmConfig("coach", (k) => ({ GEMINI_API_KEY: "k" } as Record<string, string>)[k]).fallbackModel, undefined);
+  assertEquals(llmConfig("coach", (k) => ({ GEMINI_API_KEY: "k", GEMINI_FALLBACK_MODEL: "gemini-backup" } as Record<string, string>)[k]).fallbackModel, "gemini-backup");
+});
