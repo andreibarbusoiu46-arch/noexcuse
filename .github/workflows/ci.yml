@@ -29,6 +29,7 @@ jobs:
       - run: npx tsc --noEmit
       - run: npx eslint .
       - run: node scripts/web-legal.test.mjs
+      - run: node scripts/build-vercel.test.mjs
       # Demo build: no backend values needed, and nothing is published.
       - run: npx expo export -p web --output-dir dist && node scripts/web-landing.mjs
         env:
