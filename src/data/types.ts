@@ -399,6 +399,8 @@ export interface Api {
   getMissed(targetId: string): Promise<MissedDetail>;
   startProof(targetId: string): Promise<CaptureSession>;
   verifyProof(sessionId: string, images: EvidenceImage[]): Promise<VerdictResult>;
+  /** The proof created from a capture session, if the server received it (used after a lost response). */
+  proofForSession(sessionId: string): Promise<{ id: string; outcome: ProofOutcome } | null>;
   getTargetReview(targetId: string): Promise<TargetReview>;
   /** One AI re-review per rejected proof (Premium). */
   appealProof(proofId: string, note: string | null): Promise<AppealResult>;

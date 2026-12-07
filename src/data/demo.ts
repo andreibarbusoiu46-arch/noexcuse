@@ -120,6 +120,7 @@ export const demoApi: Api = {
     if (Date.now() > due + 15 * MIN) throw new ApiError('window_closed', 'The window has closed.', 410);
     return { session_id: id(), expires_at: at(3), window_opens_at: new Date(due - 15 * MIN).toISOString(), window_closes_at: new Date(due + 15 * MIN).toISOString(), server_time: new Date().toISOString() };
   },
+  proofForSession: async () => null,
   verifyProof: async (): Promise<VerdictResult> => {
     await sleep(2600);
     const t = targets.find((x) => x.id === 't-run')!;

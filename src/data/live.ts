@@ -1,7 +1,7 @@
 import { ApiError, callFunction, supabase } from '@/lib/supabase';
 import { type PhotoLink, PHOTO_LINK_TTL_SECONDS, photoPathsFromExport, withPhotoLinks } from '@/shared/exportPhotos';
 
-import type { AiUsageOverview, Achievement, ArenaBoard, Api, Appeal, AppealResult, ArenaRow, CoachMessage, Partners, Plan, WeeklyReports, CaptureSession, ChallengeDetail, ChallengePlan, Challenges, Discipline, Entitlement, Habit, HabitInput, MissedDetail, Profile, ScoreEvent, Stats, Target, TargetReview, VerdictResult, WarRoom } from './types';
+import type { ProofOutcome, AiUsageOverview, Achievement, ArenaBoard, Api, Appeal, AppealResult, ArenaRow, CoachMessage, Partners, Plan, WeeklyReports, CaptureSession, ChallengeDetail, ChallengePlan, Challenges, Discipline, Entitlement, Habit, HabitInput, MissedDetail, Profile, ScoreEvent, Stats, Target, TargetReview, VerdictResult, WarRoom } from './types';
 
 const randomName = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
 
@@ -97,6 +97,9 @@ export const liveApi: Api = {
   },
   startProof: (targetId) => callFunction<CaptureSession>('start-proof', { target_id: targetId }),
   verifyProof: (sessionId, images) => callFunction<VerdictResult>('verify-proof', { session_id: sessionId, images }),
+  async proofForSession(sessionId) {
+    return (must(await supabase.from('proofs').select('id, outcome').eq('capture_session_id', sessionId).maybeSingle()) as { id: string; outcome: ProofOutcome } | null) ?? null;
+  },
   async getTargetReview(targetId) {
     const proof = (must(
       await supabase.from('proofs').select('id, outcome, critique, judged_at, level, requested_evidence, analysis').eq('target_id', targetId)
