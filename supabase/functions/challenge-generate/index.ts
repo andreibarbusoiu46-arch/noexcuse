@@ -3,8 +3,7 @@
 import { DIFFICULTIES, type Difficulty, generatePlan, validatePlan } from "../_shared/challengeai.ts";
 import { adminClient, fail, hasPremium, json, requireUser, withCors } from "../_shared/http.ts";
 import { LlmError, recordUsage } from "../_shared/llm.ts";
-
-const DAILY_LIMIT = 10;
+import { ACTION_ATTEMPT, ACTION_SUCCESS, quotaDecision } from "../_shared/challengeQuota.ts";
 
 Deno.serve(withCors(async (req) => {
   if (req.method !== "POST") return fail(405, "method_not_allowed", "POST only.");
@@ -23,14 +22,14 @@ Deno.serve(withCors(async (req) => {
   const premium = await hasPremium(db, user.id);
   if (!premium) return fail(402, "premium_required", "Challenges are part of NoExcuse Premium.");
 
+  // Only successful generations use the daily quota; attempts have their own, higher cap (see challengeQuota.ts).
   const since = new Date(Date.now() - 86_400_000).toISOString();
-  const { count } = await db.from("audit_log").select("id", { count: "exact", head: true })
-    .eq("user_id", user.id).eq("action", "challenge_generated").gte("at", since);
-  if ((count ?? 0) >= DAILY_LIMIT) return fail(429, "daily_limit", `You can generate ${DAILY_LIMIT} challenges a day (failed attempts count too).`);
-
-  // Count the attempt before calling the model, so failed or invalid generations also use the daily
-  // allowance (each one is a paid AI call).
-  await db.from("audit_log").insert({ user_id: user.id, action: "challenge_generated", data: { goal: goal.slice(0, 200) } });
+  const countOf = async (action: string) => (await db.from("audit_log").select("id", { count: "exact", head: true })
+    .eq("user_id", user.id).eq("action", action).gte("at", since)).count ?? 0;
+  const [successes, attempts] = await Promise.all([countOf(ACTION_SUCCESS), countOf(ACTION_ATTEMPT)]);
+  const quota = quotaDecision(successes, attempts);
+  if (!quota.ok) return fail(429, quota.code, quota.message);
+  await db.from("audit_log").insert({ user_id: user.id, action: ACTION_ATTEMPT, data: {} });
 
   const { data: prof } = await db.from("profiles").select("language").eq("id", user.id).single();
   const language = prof?.language === "ro" ? "ro" : "en";
@@ -46,5 +45,7 @@ Deno.serve(withCors(async (req) => {
   }
   const v = validatePlan(plan, premium);
   if (!v.ok) return fail(422, "ai_invalid", "The generated plan didn’t pass our rules. Try again or rephrase your goal.");
+  // A plan is delivered: this is what uses the daily quota.
+  await db.from("audit_log").insert({ user_id: user.id, action: ACTION_SUCCESS, data: { goal: goal.slice(0, 200) } });
   return json(200, { plan: v.plan });
 }));

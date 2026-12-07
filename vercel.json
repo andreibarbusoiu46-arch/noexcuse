@@ -3,7 +3,7 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/:screen(achievements|ai|ai-usage|arena|billing|challenges|coach|discipline|habits|onboarding|partners|paywall|profile|reports|reset-password|settings|share|sign-in)",
+      "source": "/:screen(achievements|age|ai|ai-usage|arena|billing|challenges|coach|discipline|habits|onboarding|partners|paywall|profile|reports|reset-password|settings|share|sign-in)",
       "destination": "/app.html"
     },
     {

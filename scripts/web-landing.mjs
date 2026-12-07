@@ -13,7 +13,16 @@ const noFlash = `<script>(function(){try{var t=localStorage.getItem('nx.theme');
 const shell = readFileSync('dist/app.html', 'utf8');
 if (!shell.includes('<head>')) throw new Error('app.html has no <head>');
 writeFileSync('dist/app.html', shell.replace('<head>', `<head>${noFlash}`));
-copyFileSync('web/landing.html', 'dist/index.html');
+// Legal links in the landing footer: only real, configured addresses (Vercel env vars), never placeholders.
+const esc = (v) => String(v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const legal = [
+  process.env.EXPO_PUBLIC_PRIVACY_URL && `<a href="${esc(process.env.EXPO_PUBLIC_PRIVACY_URL)}">Privacy</a>`,
+  process.env.EXPO_PUBLIC_TERMS_URL && `<a href="${esc(process.env.EXPO_PUBLIC_TERMS_URL)}">Terms</a>`,
+  process.env.EXPO_PUBLIC_CONTACT_EMAIL && `<a href="mailto:${esc(process.env.EXPO_PUBLIC_CONTACT_EMAIL)}">Contact</a>`,
+].filter(Boolean).join('\n      ');
+const landing = readFileSync('web/landing.html', 'utf8');
+if (!landing.includes('<!--legal-links-->')) throw new Error('landing.html lost its <!--legal-links--> marker');
+writeFileSync('dist/index.html', landing.replace('<!--legal-links-->', legal));
 cpSync('web/l', 'dist/l', { recursive: true });
 copyFileSync('web/robots.txt', 'dist/robots.txt');
 copyFileSync('web/sitemap.xml', 'dist/sitemap.xml');

@@ -53,6 +53,37 @@ const dismissOk = async (p) => { const ok = p.getByRole('button', { name: 'OK' }
   browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
 
   // ---------------- Account ----------------
+  await journey('Minimum age: unanswered accounts see only the age question; yes opens the app, no offers delete or sign out', async (p) => {
+    await go(p, '/?gate=age');
+    await see(p, 'One question first');
+    await see(p, 'Are you 16 or older?');
+    await go(p, '/settings?gate=age');
+    await see(p, 'One question first');
+    await btn(p, 'No').click();
+    await see(p, 'isn’t available to you yet');
+    if (!(await btn(p, 'Delete my account').count()) || !(await btn(p, 'Sign out').count())) throw new Error('delete / sign-out not offered');
+    await btn(p, 'I answered wrong').click();
+    await btn(p, 'Yes, I’m 16 or older').click();
+    await p.waitForTimeout(1200);
+    const t = await body(p);
+    if (/One question first/.test(t)) throw new Error('still on the age question after confirming');
+    return 'gate blocks every route; "no" offers delete / sign out; "yes" opens the app';
+  });
+
+  await journey('Sign-up: the age declaration is required', async (p) => {
+    await go(p, '/sign-in?gate=signedout');
+    await btn(p, 'Create account with email').click();
+    await see(p, 'I’m 16 or older');
+    const boxes = p.getByRole('textbox').filter({ visible: true });
+    await boxes.nth(0).fill('Ana');
+    await boxes.nth(1).fill('ana@example.com');
+    await boxes.nth(2).fill('Very-strong-pass-1984!');
+    await boxes.nth(3).fill('Very-strong-pass-1984!');
+    await btn(p, 'Create account').click();
+    await see(p, 'You need to be at least 16 to create an account.');
+    return 'sign-up refused until the age toggle is on';
+  });
+
   await journey('Sign-in: form, empty e-mail refused, password recovery reachable', async (p) => {
     await go(p, '/sign-in?gate=signedout');
     await btn(p, 'I already have an account').click();

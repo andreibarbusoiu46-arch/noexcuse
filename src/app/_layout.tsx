@@ -67,9 +67,11 @@ function Themed({ fontsReady }: { fontsReady: boolean }) {
 }
 
 function Navigator({ fontsReady }: { fontsReady: boolean }) {
-  const { ready, session } = useApp();
+  const { ready, session, ageOk } = useApp();
   const prefs = usePrefs();
   const signedIn = !!session;
+  /** Signed in, but the minimum-age declaration is still missing: only the age screen is reachable. */
+  const app = signedIn && ageOk;
   const show = ready && fontsReady && prefs.ready;
 
   // After a language or appearance change the navigator re-renders from scratch; go back to the
@@ -92,7 +94,7 @@ function Navigator({ fontsReady }: { fontsReady: boolean }) {
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.bg.base }, animation: Platform.OS === 'ios' ? 'default' : 'fade' }}>
       {/* Free and Premium use the same app; Premium features check the plan on the server. */}
-      <Stack.Protected guard={signedIn}>
+      <Stack.Protected guard={app}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="habit/new" options={sheet} />
         <Stack.Screen name="habit/[id]" options={sheet} />
@@ -115,6 +117,9 @@ function Navigator({ fontsReady }: { fontsReady: boolean }) {
         <Stack.Screen name="share" />
         <Stack.Screen name="achievements" />
         <Stack.Screen name="paywall" options={{ presentation: 'modal' }} />
+      </Stack.Protected>
+      <Stack.Protected guard={signedIn && !ageOk}>
+        <Stack.Screen name="age" />
       </Stack.Protected>
       {/* E-mail links and OAuth land here whether or not a session exists yet. */}
       <Stack.Screen name="auth/callback" />

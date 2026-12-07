@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { Linking, Platform, View } from 'react-native';
 import { BackHeader } from '@/components/BackHeader';
 import { SectionHeader, Segmented, ToggleRow } from '@/components/Blocks';
 import { Button } from '@/components/Button';
@@ -328,6 +328,7 @@ export default function Settings() {
           <SettingsRow icon="Shield" label={busy === 'all' ? t.settings.signingOut : t.settings.signOutAll} chevron={false} onPress={signOutAll} />
           {config.termsUrl ? (<><Divider /><SettingsRow icon="Doc" label={t.settings.terms} onPress={() => WebBrowser.openBrowserAsync(config.termsUrl)} /></>) : null}
           {config.privacyUrl ? (<><Divider /><SettingsRow icon="Lock" label={t.settings.privacyPolicy} onPress={() => WebBrowser.openBrowserAsync(config.privacyUrl)} /></>) : null}
+          {config.contactEmail ? (<><Divider /><SettingsRow icon="Doc" label={`${t.settings.contact} · ${config.contactEmail}`} chevron={false} onPress={() => Linking.openURL(`mailto:${config.contactEmail}`).catch(() => {})} /></>) : null}
         </Card>
         <T variant="caption" tone="tertiary">{t.settings.privacyNote}</T>
       </View>
