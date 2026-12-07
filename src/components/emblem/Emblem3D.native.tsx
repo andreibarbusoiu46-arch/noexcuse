@@ -1,3 +1,4 @@
+import { t } from '@/i18n';
 import { Canvas, useFrame } from '@react-three/fiber/native';
 import { Component, type ReactNode } from 'react';
 import { View } from 'react-native';
@@ -15,7 +16,7 @@ class Fallback extends Component<{ size: number; children: ReactNode }, { failed
 export function Emblem3D({ size = 168 }: { size?: number }) {
   const still = useReduceMotion();
   return (
-    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }} accessibilityRole="image" accessibilityLabel="NoExcuse emblem">
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }} accessibilityRole="image" accessibilityLabel={t.common.emblem}>
       <Fallback size={size}>
         <Canvas style={{ width: size, height: size }} camera={{ position: [0, 0, 5.2], fov: 35 }} frameloop={still ? 'demand' : 'always'} gl={{ antialias: true }}>
           <EmblemScene useFrame={useFrame} still={still} />
