@@ -13,7 +13,7 @@ import { runAppealReview } from "../_shared/appeal.ts";
 import { loadEvidence, storedNotes } from "../_shared/evidence.ts";
 import { adminClient, fail, json } from "../_shared/http.ts";
 import { ACHIEVEMENT_RO, copy, type Lang, notifyOnce } from "../_shared/push.ts";
-import { formatLocalTime, MAX_VERIFY_ATTEMPTS, windowBounds } from "../_shared/rules.ts";
+import { formatLocalTime, MAX_VERIFY_ATTEMPTS, RETRIES_PER_TICK, RETRY_IDLE_MS, staleFilter, windowBounds } from "../_shared/rules.ts";
 import { safeEqual } from "../_shared/revenuecat.ts";
 import { judgeAndApply } from "../_shared/verify.ts";
 
@@ -70,12 +70,18 @@ Deno.serve(async (req) => {
   }
 
   // 4
+  // A proof is retried only when nobody has worked on it for RETRY_IDLE_MS: a live verification can take
+  // ~2.5 minutes (3 AI attempts), and ticks overlap. Each retry first claims the proof by moving judged_at
+  // (the time of the last attempt) forward with a conditional update, so one proof is never judged twice
+  // at the same time (no duplicate AI calls, no double scoring). Few per tick: each can take minutes.
+  const idle = staleFilter(new Date(now.getTime() - RETRY_IDLE_MS).toISOString());
   const { data: stuck } = await db
     .from("proofs")
     .select("id, user_id, storage_path, attempts, created_at, target:targets!inner(id, status, habit:habits!inner(title))")
     .in("outcome", ["processing", "error"])
-    .lt("created_at", new Date(now.getTime() - 2 * 60_000).toISOString())
-    .limit(10);
+    .or(idle)
+    .order("created_at")
+    .limit(RETRIES_PER_TICK);
   // deno-lint-ignore no-explicit-any
   for (const p of (stuck ?? []) as any[]) {
     if (p.target.status !== "pending") continue;
@@ -85,6 +91,9 @@ Deno.serve(async (req) => {
       if (ok) { report.excused++; await notifyOnce(db, p.user_id, "excused", p.target.id, copy.excused(p.target.habit.title)); }
       continue;
     }
+    const { data: claimed } = await db.from("proofs").update({ judged_at: now.toISOString() })
+      .eq("id", p.id).in("outcome", ["processing", "error"]).or(idle).select("id");
+    if (!claimed?.length) continue; // another tick (or the live request) is on it
     const images = await loadEvidence(db, p);
     if (!images) continue;
     const notes = await storedNotes(db, p.user_id, p.target.id, p.id).catch(() => []);

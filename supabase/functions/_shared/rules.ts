@@ -6,6 +6,16 @@ export const CAPTURE_MAX_AGE_SECONDS = 180;
 /** Below this AI confidence a verified/rejected call becomes "insufficient" (retake, no score). */
 export const MIN_CONFIDENCE = 0.6;
 export const MAX_VERIFY_ATTEMPTS = 5;
+/**
+ * Retries (cron-tick): a proof in processing/error is retried only when its last attempt (judged_at, or
+ * created_at before any attempt) is older than this — longer than a live verification can run
+ * (3 attempts × 45 s + back-off ≈ 140 s, inside the Edge Function limit of 150 s).
+ */
+export const RETRY_IDLE_MS = 4 * 60_000;
+/** Each retry can take minutes; a tick handles a few and the next tick continues. */
+export const RETRIES_PER_TICK = 3;
+/** PostgREST `or` filter: last attempt before `iso` (judged_at), or no attempt yet and created before `iso`. */
+export const staleFilter = (iso: string) => `judged_at.lt.${iso},and(judged_at.is.null,created_at.lt.${iso})`;
 export const STREAK_MILESTONES = [7, 14, 21, 30, 50, 75, 100, 150, 200, 365];
 
 export type WindowState = "early" | "open" | "closed";
