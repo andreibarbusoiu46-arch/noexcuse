@@ -64,7 +64,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "test:db": "bash supabase/tests/run.sh",
-    "test:web": "node scripts/web-legal.test.mjs && node scripts/build-vercel.test.mjs",
+    "test:web": "node scripts/web-legal.test.mjs && node scripts/build-vercel.test.mjs && node scripts/deploy/functions.test.mjs",
     "test:functions": "deno test --allow-env --allow-read=supabase/functions/tests/fixtures supabase/functions/tests",
     "build:vercel": "node scripts/build-vercel.mjs",
     "build": "npm run build:vercel"
