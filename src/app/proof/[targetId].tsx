@@ -16,6 +16,7 @@ import { T } from '@/components/Text';
 import { VerdictCard, type VerdictState } from '@/components/Verdict';
 import { AnalysisPanel, EvidenceChecklist } from '@/components/Evidence';
 import { activityOf, requirementsFor } from '@/shared/activity';
+import { evidenceResize } from '@/shared/imageSize';
 import { api, type CaptureSession, type EvidenceKind, type Level, type Target, type VerdictResult } from '@/data';
 import { level as levelInfo } from '@/lib/levels';
 import { errorText } from '@/lib/errors';
@@ -37,10 +38,11 @@ type Phase =
   | { k: 'processing'; uri: string }
   | { k: 'result'; r: VerdictResult; uri: string };
 
-/** Camera photos and picked screenshots are normalised to ≤1280 px JPEG before upload. */
-async function toJpeg(uri: string, width: number): Promise<{ uri: string; base64: string }> {
+/** Camera photos and picked screenshots are normalised (≤1280 px wide, ≤2560 px tall) JPEG before upload. */
+async function toJpeg(uri: string, width: number, height: number): Promise<{ uri: string; base64: string }> {
   const ctx = ImageManipulator.manipulate(uri);
-  if (width > 1280) ctx.resize({ width: 1280 });
+  const resize = evidenceResize(width, height);
+  if (resize) ctx.resize(resize);
   const img = await ctx.renderAsync();
   const out = await img.saveAsync({ compress: 0.72, format: SaveFormat.JPEG, base64: true });
   if (!out.base64) throw new Error('no image data');
@@ -213,7 +215,7 @@ function Capture({ target, tz, onShot, step }: { target: Target | null; tz?: str
     setBusy(true);
     try {
       const pic = await cam.current.takePictureAsync({ quality: 0.85, shutterSound: true });
-      const out = await toJpeg(pic.uri, pic.width);
+      const out = await toJpeg(pic.uri, pic.width, pic.height);
       onShot(out.uri, out.base64);
     } catch {
       haptics.error();
@@ -313,7 +315,7 @@ function Review({ target, tz, level, shots, notice, onRetakeAll, onAddScreenshot
       const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: false, quality: 1 });
       const a = r.canceled ? null : r.assets[0];
       if (a) {
-        const out = await toJpeg(a.uri, a.width);
+        const out = await toJpeg(a.uri, a.width, a.height);
         onAddScreenshot({ kind: 'screenshot', uri: out.uri, base64: out.base64, at: Date.now() });
       }
     } catch {
