@@ -1,6 +1,7 @@
 // After `expo export -p web`: the marketing page becomes "/", the app shell moves to /app.html,
 // and the landing's own files are served from /l/. vercel.json rewrites app routes to /app.html.
 import { copyFileSync, cpSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { buildLegal } from './web-legal.mjs';
 
 if (!existsSync('dist/index.html')) throw new Error('dist/index.html missing — run expo export first');
 renameSync('dist/index.html', 'dist/app.html');
@@ -31,3 +32,6 @@ copyFileSync('web/sitemap.xml', 'dist/sitemap.xml');
 // (and a route missing from vercel.json would still render correctly, just with a 404 status).
 copyFileSync('dist/app.html', 'dist/404.html');
 console.log('Landing page → dist/index.html (+ /l, robots.txt, sitemap.xml), app shell → dist/app.html and dist/404.html (with no-flash theme script)');
+
+const legalPages = buildLegal('dist');
+if (legalPages.length) console.log(`Legal pages → ${legalPages.join(', ')}`);
