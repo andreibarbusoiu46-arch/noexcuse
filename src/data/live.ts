@@ -1,4 +1,5 @@
 import { ApiError, callFunction, supabase } from '@/lib/supabase';
+import { type PhotoLink, PHOTO_LINK_TTL_SECONDS, photoPathsFromExport, withPhotoLinks } from '@/shared/exportPhotos';
 
 import type { AiUsageOverview, Achievement, ArenaBoard, Api, Appeal, AppealResult, ArenaRow, CoachMessage, Partners, Plan, WeeklyReports, CaptureSession, ChallengeDetail, ChallengePlan, Challenges, Discipline, Entitlement, Habit, HabitInput, MissedDetail, Profile, ScoreEvent, Stats, Target, TargetReview, VerdictResult, WarRoom } from './types';
 
@@ -182,7 +183,18 @@ export const liveApi: Api = {
     return (await callFunction<{ plan: ChallengePlan }>('challenge-generate', input)).plan;
   },
   async exportMyData() {
-    return must(await supabase.rpc('export_my_data'));
+    const data = must(await supabase.rpc('export_my_data'));
+    // Copies of the photos themselves: signed links to the caller's own files (owner-only storage policy).
+    const { data: u } = await supabase.auth.getUser();
+    const paths = u.user ? photoPathsFromExport(data, u.user.id) : [];
+    const links: PhotoLink[] = [];
+    for (let i = 0; i < paths.length; i += 100) {
+      const batch = paths.slice(i, i + 100);
+      const { data: signed, error } = await supabase.storage.from('proofs').createSignedUrls(batch, PHOTO_LINK_TTL_SECONDS);
+      if (error || !signed) { links.push(...batch.map((path) => ({ path, url: null, error: 'link_failed' }))); continue; }
+      links.push(...signed.map((s, j) => ({ path: s.path ?? batch[j], url: s.signedUrl || null, ...(s.error ? { error: 'not_found' } : {}) })));
+    }
+    return withPhotoLinks(data, links, new Date());
   },
   async deleteEvidence() {
     return (await callFunction<{ deleted: number; kept: number }>('privacy', { action: 'delete_evidence' })).deleted;
