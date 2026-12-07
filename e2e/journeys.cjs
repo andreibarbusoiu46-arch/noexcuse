@@ -389,6 +389,47 @@ const dismissOk = async (p) => { const ok = p.getByRole('button', { name: 'OK' }
     return 'still Romanian after reload';
   });
 
+  await journey('Theme: Light persists after reload; System follows the device', async (p) => {
+    await go(p, '/settings');
+    await p.getByRole('tab', { name: 'Light' }).first().click();
+    await p.waitForTimeout(900);
+    // The colour actually painted behind the content: the first non-transparent background up from a point.
+    const bg = () => p.evaluate(() => {
+      let el = document.elementFromPoint(8, Math.round(innerHeight / 2));
+      while (el) { const c = getComputedStyle(el).backgroundColor; if (c && !/rgba\(0, 0, 0, 0\)|transparent/.test(c)) return c; el = el.parentElement; }
+      return getComputedStyle(document.documentElement).backgroundColor;
+    });
+    const isLight = (c) => c.split('|').some((x) => { const m = /rgba?\((\d+), (\d+), (\d+)/.exec(x); return m && +m[1] > 200 && +m[2] > 200 && +m[3] > 200; });
+    if (!isLight(await bg())) throw new Error('Light theme not applied: ' + (await bg()));
+    // Reload and sample the very first paint: the saved theme must be applied before the app renders.
+    await p.goto(base + '/settings', { waitUntil: 'commit' });
+    const first = await p.evaluate(() => document.documentElement.style.background || getComputedStyle(document.documentElement).backgroundColor);
+    await p.waitForTimeout(1500);
+    if (!isLight(await bg())) throw new Error('Light theme lost after reload');
+    await p.emulateMedia({ colorScheme: 'dark' });
+    await p.getByRole('tab', { name: 'System' }).first().click();
+    await p.waitForTimeout(900);
+    if (isLight(await bg())) throw new Error('System did not follow the dark device setting');
+    return `light persisted (first paint: ${first || 'n/a'}); System follows the device`;
+  });
+
+  await journey('Romanian: main screens show no leftover English', async (p) => {
+    await go(p, '/settings');
+    await p.getByRole('radio', { name: 'Română' }).click();
+    await p.getByRole('heading', { name: 'Setări' }).waitFor({ timeout: 8000 });
+    const ENGLISH = /\b(the|your|Today|Settings|Submit|Delete|Cancel|Loading|Back|Next|Save|Sign out|Commitments?|Habits|Challenges|points|streak|Proof)\b/;
+    const found = [];
+    for (const route of ['/', '/habits', '/challenges', '/arena', '/settings', '/coach', '/discipline', '/billing', '/paywall', '/profile', '/reports', '/partners', '/achievements']) {
+      await go(p, route);
+      const t = await body(p);
+      // Proper nouns that stay in English: NoExcuse, Arena, Premium, Stripe, App Store, Google, Apple, Gemini, AI, Coach.
+      const m = ENGLISH.exec(t.replace(/NoExcuse|Premium|Stripe|App Store|Google Play|Coach/g, ''));
+      if (m) found.push(`${route}: "${t.slice(Math.max(0, m.index - 30), m.index + 30)}"`);
+    }
+    if (found.length) throw new Error(found.join(' | ').slice(0, 900));
+    return '13 screens checked';
+  });
+
   await journey('Unknown routes show the branded not-found screen', async (p) => {
     await go(p, '/this-does-not-exist');
     const t = await body(p);
