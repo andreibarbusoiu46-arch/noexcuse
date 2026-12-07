@@ -14,5 +14,7 @@ Deno.test("retries: few per tick, so one tick fits the Edge Function time limit"
 
 Deno.test("retries: the stale filter uses the last attempt, or creation time before any attempt", () => {
   nodeAssert.equal(staleFilter("2026-12-07T10:00:00.000Z"),
-    "judged_at.lt.2026-12-07T10:00:00.000Z,and(judged_at.is.null,created_at.lt.2026-12-07T10:00:00.000Z)");
+    'judged_at.lt."2026-12-07T10:00:00.000Z",and(judged_at.is.null,created_at.lt."2026-12-07T10:00:00.000Z")');
+  // Anything that isn't a plain ISO timestamp is refused rather than spliced into the filter.
+  nodeAssert.throws(() => staleFilter("2026-12-07,id.eq.1"));
 });

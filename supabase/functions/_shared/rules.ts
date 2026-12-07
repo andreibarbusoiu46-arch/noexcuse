@@ -14,8 +14,14 @@ export const MAX_VERIFY_ATTEMPTS = 5;
 export const RETRY_IDLE_MS = 4 * 60_000;
 /** Each retry can take minutes; a tick handles a few and the next tick continues. */
 export const RETRIES_PER_TICK = 3;
-/** PostgREST `or` filter: last attempt before `iso` (judged_at), or no attempt yet and created before `iso`. */
-export const staleFilter = (iso: string) => `judged_at.lt.${iso},and(judged_at.is.null,created_at.lt.${iso})`;
+/**
+ * PostgREST `or` filter: last attempt before `iso` (judged_at), or no attempt yet and created before `iso`.
+ * The timestamp is double-quoted: it contains "." and ":", which PostgREST reserves inside logic trees.
+ */
+export const staleFilter = (iso: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(iso)) throw new Error(`staleFilter: not an ISO UTC timestamp: ${iso}`);
+  return `judged_at.lt."${iso}",and(judged_at.is.null,created_at.lt."${iso}")`;
+};
 export const STREAK_MILESTONES = [7, 14, 21, 30, 50, 75, 100, 150, 200, 365];
 
 export type WindowState = "early" | "open" | "closed";
