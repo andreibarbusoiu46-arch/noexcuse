@@ -311,6 +311,50 @@ Deno.test("fallback model: used only for the last attempt, only after transient 
   assertEquals(llmConfig("coach", (k) => ({ GEMINI_API_KEY: "k", GEMINI_FALLBACK_MODEL: "gemini-backup" } as Record<string, string>)[k]).fallbackModel, "gemini-backup");
 });
 
+Deno.test("fallback model: never an extra call — it replaces the last attempt, at most maxAttempts requests", async () => {
+  const fb: LlmConfig = { ...cfg, fallbackModel: "gemini-backup" };
+  const req = { feature: "verify" as const, system: "s", parts: [{ text: "x" }] };
+  const run = async (answer: (model: string, n: number) => [number, unknown], maxAttempts?: number) => {
+    const seen: string[] = [];
+    const f: typeof fetch = (url) => {
+      const m = /models\/([^:]+):/.exec(String(url))![1];
+      seen.push(m);
+      const [st, body] = answer(m, seen.length);
+      return respond(st, body);
+    };
+    const r = await llmCall(req, { config: fb, fetchImpl: f, sleep: noSleep, ...(maxAttempts ? { maxAttempts } : {}) }).catch((e) => e as LlmError);
+    return { r, seen };
+  };
+  const busy = { error: { status: "UNAVAILABLE", message: "overloaded" } };
+
+  // Main model recovers on the 2nd try: the fallback is never called.
+  const a = await run((_m, n) => (n === 1 ? [503, busy] : [200, gem("ok")]));
+  assertEquals(a.seen, ["gemini-test", "gemini-test"]);
+  assertEquals((a.r as { model: string }).model, "gemini-test");
+
+  // Main model answers at once: exactly one request.
+  assertEquals((await run(() => [200, gem("ok")])).seen, ["gemini-test"]);
+
+  // Both down: still exactly 3 requests (no 4th), and the error names the fallback that was tried last.
+  const b = await run(() => [503, busy]);
+  assertEquals(b.seen, ["gemini-test", "gemini-test", "gemini-backup"]);
+  assertEquals([(b.r as LlmError).code, (b.r as LlmError).model], ["server", "gemini-backup"]);
+
+  // A bad answer (invalid JSON for the schema) is not an outage: retries stay on the main model.
+  const calls2: string[] = [];
+  const bad = await llmCall({ ...req, schema: { type: "object", required: ["ok"], properties: { ok: { type: "boolean" } } } }, {
+    config: fb, sleep: noSleep, fetchImpl: (url) => { calls2.push(/models\/([^:]+):/.exec(String(url))![1]); return respond(200, gem("not json")); },
+  }).catch((e) => e as LlmError);
+  assertEquals([(bad as LlmError).code, calls2], ["invalid_output", ["gemini-test", "gemini-test", "gemini-test"]]);
+
+  // A wrong request (404/400) is not retried and never falls back: one request.
+  assertEquals((await run(() => [404, { error: { message: "not found" } }])).seen, ["gemini-test"]);
+
+  // Coach / challenges use 2 attempts: the fallback is the 2nd request, never a 3rd.
+  const c = await run((m) => (m === "gemini-backup" ? [200, gem("ok")] : [503, busy]), 2);
+  assertEquals(c.seen, ["gemini-test", "gemini-backup"]);
+});
+
 Deno.test("quota errors say when the key is on Google's free tier (owner check for paid billing)", () => {
   const free = classifyGeminiError(429, { error: { status: "RESOURCE_EXHAUSTED", details: [{ "@type": "type.googleapis.com/google.rpc.QuotaFailure",
     violations: [{ quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier", quotaMetric: "generativelanguage.googleapis.com/generate_content_free_tier_requests" }] }] } });

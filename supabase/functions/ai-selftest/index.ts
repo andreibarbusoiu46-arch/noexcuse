@@ -37,7 +37,9 @@ async function fetchImage(url: string): Promise<{ base64: string; mimeType: "ima
 Deno.serve(async (req) => {
   const db = adminClient();
   if (!(await isInternal(req, db))) return json(401, { error: "unauthorized" });
-  const body = await req.json().catch(() => ({})) as { provider?: "gemini" | "openai"; model?: string; language?: "en" | "ro"; cases?: Case[] };
+  const body = await req.json().catch(() => ({})) as { provider?: "gemini" | "openai"; model?: string; language?: "en" | "ro"; cases?: Case[];
+    /** Diagnostics: the MAIN model answers 503 without being called; every other request goes out for real. */
+    simulate_primary_outage?: boolean };
   let config;
   try {
     config = llmConfig("verify");
@@ -52,7 +54,18 @@ Deno.serve(async (req) => {
     return json(200, { config_error: e instanceof LlmError ? e.code : String(e) });
   }
   const results = [];
+  const calls: string[] = [];
+  const primary = config.model;
+  const fetchImpl: typeof fetch = (input, init) => {
+    const m = /models\/([^:]+):generateContent/.exec(String(input))?.[1];
+    if (m) calls.push(decodeURIComponent(m) === primary && body.simulate_primary_outage ? `${m} (simulated 503)` : m);
+    if (m && decodeURIComponent(m) === primary && body.simulate_primary_outage) {
+      return Promise.resolve(new Response(JSON.stringify({ error: { code: 503, status: "UNAVAILABLE", message: "simulated outage" } }), { status: 503, headers: { "content-type": "application/json" } }));
+    }
+    return fetch(input, init);
+  };
   for (const c of (body.cases ?? []).slice(0, 8)) {
+    calls.length = 0;
     const images = [];
     const sources: string[] = [];
     for (const im of c.images.slice(0, 4)) {
@@ -74,17 +87,18 @@ Deno.serve(async (req) => {
       const { analysis, result } = await analyzeEvidence({
         commitment: { title: c.title, proofHint: c.proof_hint ?? null }, activity, level, images,
         localTargetTime: "18:00", localReceivedTime: "18:03", language: body.language ?? "en",
-      }, { config });
+      }, { config, fetchImpl, sleep: body.simulate_primary_outage ? () => Promise.resolve() : undefined });
       await recordUsage(db, { userId: null, feature: "selftest", result });
       results.push({ name: c.name, sources, model: result.model, activity, level, status: analysis.status, model_status: analysis.model_status,
         confidence: analysis.confidence, summary: analysis.summary, missing: analysis.missing, requirements: analysis.requirements.map((r) => `${r.id}:${r.satisfied ? "ok" : "missing"}`),
         evidence: analysis.evidence.map((e) => `${e.relation}: ${e.shows}`), explanation: analysis.explanation, next_action: analysis.next_action,
         consistency_check: analysis.consistency_check, reject_reason: analysis.reject_reason, guards: analysis.guards,
-        usage: result.usage, latency_ms: result.latencyMs, attempts: result.attempts });
+        usage: result.usage, latency_ms: result.latencyMs, attempts: result.attempts, calls: [...calls] });
     } catch (e) {
       await recordUsage(db, { userId: null, feature: "selftest", error: e });
-      results.push({ name: c.name, error: e instanceof LlmError ? `${e.code}: ${e.message}` : String(e) });
+      results.push({ name: c.name, error: e instanceof LlmError ? `${e.code}: ${e.message}` : String(e), calls: [...calls] });
     }
   }
-  return json(200, { provider: config.provider, model: config.model, results });
+  return json(200, { provider: config.provider, model: config.model, fallback_model: config.fallbackModel ?? null,
+    simulate_primary_outage: !!body.simulate_primary_outage, results });
 });

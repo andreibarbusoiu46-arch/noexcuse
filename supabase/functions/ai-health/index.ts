@@ -14,6 +14,7 @@ Deno.serve(async (req) => {
     cfg = llmConfig("selftest");
     out.provider = cfg.provider;
     out.model = cfg.model;
+    out.fallback_model = cfg.fallbackModel ?? null; // a model name, not a secret
   } catch (e) {
     out.config_error = e instanceof Error ? e.message : String(e);
     return json(200, out);
