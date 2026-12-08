@@ -103,7 +103,9 @@ Deno.serve(withCors(async (req) => {
     return fail(503, code, message);
   };
   for (let i = 0; i < hashed.length; i++) {
-    const up = await db.storage.from("proofs").upload(paths[i], hashed[i].bytes, { contentType: "image/jpeg", upsert: false });
+    // cacheControl "0": personal photos are never kept by the CDN, so a deleted photo can't still be served from
+    // a cached copy of an earlier download link (the default is one hour).
+    const up = await db.storage.from("proofs").upload(paths[i], hashed[i].bytes, { contentType: "image/jpeg", upsert: false, cacheControl: "0" });
     if (up.error) return undo("storage_error", "Could not store the evidence. Nothing was counted — submit the same photos again.");
     uploaded.push(paths[i]);
   }
