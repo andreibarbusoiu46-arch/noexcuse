@@ -1,0 +1,49 @@
+// node scripts/backup/verify-backup.mjs <dir>   — checks a production dump WITHOUT touching production.
+// <dir> holds roles.sql, schema.sql, data.sql (from `supabase db dump`) and counts.json (from row_counts.sql,
+// taken right after the dump). Checks: files present and non-empty; every public table of the app is in the
+// schema; for each table, the rows in data.sql equal the live count at dump time (COPY or INSERT dumps).
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+
+const dir = process.argv[2];
+if (!dir) { console.error('usage: node scripts/backup/verify-backup.mjs <dump folder>'); process.exit(2); }
+const fail = []; const out = [];
+for (const f of ['roles.sql', 'schema.sql', 'data.sql']) {
+  const p = `${dir}/${f}`;
+  if (!existsSync(p) || statSync(p).size === 0) fail.push(`${f} missing or empty`);
+  else out.push(`${f}: ${statSync(p).size} bytes, sha256 ${createHash('sha256').update(readFileSync(p)).digest('hex').slice(0, 16)}…`);
+}
+if (fail.length) { console.error(fail.join('\n')); process.exit(1); }
+
+const schema = readFileSync(`${dir}/schema.sql`, 'utf8');
+const data = readFileSync(`${dir}/data.sql`, 'utf8');
+const APP_TABLES = ['profiles', 'habits', 'targets', 'proofs', 'proof_items', 'score_events', 'capture_sessions', 'challenges',
+  'appeals', 'coach_messages', 'entitlements', 'stripe_subscriptions', 'billing_customers', 'ai_usage', 'audit_log'];
+for (const t of APP_TABLES) if (!new RegExp(`CREATE TABLE (IF NOT EXISTS )?"?public"?\\."?${t}"?`, 'i').test(schema)) fail.push(`schema: public.${t} missing`);
+
+// Rows per table in the data dump.
+const rows = {};
+const copyRe = /^COPY "?(\w+)"?\."?(\w+)"? \([^)]*\) FROM stdin;\n([\s\S]*?)^\\\.$/gm;
+for (const m of data.matchAll(copyRe)) rows[`${m[1]}.${m[2]}`] = (rows[`${m[1]}.${m[2]}`] ?? 0) + (m[3] ? m[3].split('\n').filter(Boolean).length : 0);
+const insRe = /^INSERT INTO "?(\w+)"?\."?(\w+)"? .*?VALUES\s*([\s\S]*?);$/gm;
+for (const m of data.matchAll(insRe)) {
+  const n = (m[3].match(/\)\s*,\s*\(/g) ?? []).length + 1;
+  rows[`${m[1]}.${m[2]}`] = (rows[`${m[1]}.${m[2]}`] ?? 0) + n;
+}
+
+if (existsSync(`${dir}/counts.json`)) {
+  let counts = JSON.parse(readFileSync(`${dir}/counts.json`, 'utf8'));
+  if (Array.isArray(counts)) counts = counts[0]?.counts ?? counts[0];
+  if (counts.counts) counts = counts.counts;
+  let compared = 0;
+  for (const [t, n] of Object.entries(counts)) {
+    if (Number(n) === 0 && !rows[t]) continue;
+    compared++;
+    if ((rows[t] ?? 0) !== Number(n)) fail.push(`rows: ${t} live ${n}, in dump ${rows[t] ?? 0}`);
+  }
+  out.push(`row counts compared for ${compared} non-empty tables`);
+} else out.push('counts.json not found: row counts NOT compared (run row_counts.sql right after the dump)');
+
+console.log(out.join('\n'));
+if (fail.length) { console.error('BACKUP NOT VALID:\n' + fail.join('\n')); process.exit(1); }
+console.log('BACKUP VALID');
