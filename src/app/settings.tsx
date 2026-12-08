@@ -168,9 +168,9 @@ export default function Settings() {
   const deleteEvidence = () => run('ev', async () => {
     const ok = await confirmDestructive(t.settings.delEvidenceTitle, t.settings.delEvidenceBody, t.settings.delete);
     if (!ok) return;
-    const n = await api.deleteEvidence();
+    const r = await api.deleteEvidence();
     haptics.success();
-    notify(t.settings.delEvidenceDone, t.settings.delEvidenceDoneBody(n));
+    notify(t.settings.delEvidenceDone, t.settings.delEvidenceDoneBody(r.deleted, r.kept));
   });
 
   const exportData = () => run('export', async () => {

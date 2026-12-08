@@ -249,7 +249,7 @@ export const demoApi: Api = {
   // No fake AI: the generator only runs against the real server.
   generateChallenge: async () => { throw new ApiError('ai_unavailable', 'Demo mode: the AI generator only runs with a signed-in account.', 503); },
   exportMyData: async () => ({ profile }),
-  deleteEvidence: async () => 0,
+  deleteEvidence: async () => ({ deleted: 0, kept: 0 }),
   startChallenge: async (habitId, template) => {
     const tpl = typeof template === 'string' ? templates.find((t) => t.id === template)! : null;
     const days = tpl ? tpl.duration_days : (template as { days: number }).days;

@@ -94,7 +94,10 @@ export const en = {
     evidenceNote: 'Photos are private to you: never shown to partners, the Arena or anyone else. Results and points stay when photos are deleted.',
     delEvidence: 'Delete all evidence photos', deleting: 'Deleting…', delete: 'Delete',
     delEvidenceTitle: 'Delete all evidence photos?', delEvidenceBody: 'Photos are removed for good. Results, points and streaks stay. Photos still needed for a running verification or an open appeal are kept until it ends.',
-    delEvidenceDone: 'Evidence deleted', delEvidenceDoneBody: (n: number) => (n === 0 ? 'There were no photos to delete.' : `${n} ${n === 1 ? 'proof’s photos were' : 'proofs’ photos were'} deleted.`),
+    delEvidenceDone: 'Evidence deleted', delEvidenceDoneBody: (n: number, kept = 0) => [
+      n === 0 && kept === 0 ? 'There were no photos to delete.' : n === 0 ? 'No photos could be deleted yet.' : `${n} ${n === 1 ? 'proof’s photos were' : 'proofs’ photos were'} deleted.`,
+      kept > 0 ? `${kept} ${kept === 1 ? 'proof’s photos are' : 'proofs’ photos are'} kept for now: still needed for a verification in progress, an open appeal or the appeal window. Delete again once that ends — or delete your account to remove everything now.` : '',
+    ].filter(Boolean).join(' '),
     export: 'Export my data (JSON)', preparing: 'Preparing…',
     signOutAll: 'Sign out on all devices', signingOut: 'Signing out…', signOutAllTitle: 'Sign out everywhere?', signOutAllBody: 'Every device signed in to this account will need to sign in again.',
     terms: 'Terms of Use', privacyPolicy: 'Privacy Policy',
@@ -305,7 +308,10 @@ export const ro: typeof en = {
     evidenceNote: 'Fotografiile sunt doar ale tale: nu le văd partenerii, Arena sau altcineva. Rezultatele și punctele rămân când fotografiile sunt șterse.',
     delEvidence: 'Șterge toate fotografiile-dovadă', deleting: 'Se șterge…', delete: 'Șterge',
     delEvidenceTitle: 'Ștergi toate fotografiile-dovadă?', delEvidenceBody: 'Fotografiile dispar definitiv. Rezultatele, punctele și seriile rămân. Fotografiile încă necesare unei verificări în curs sau unei contestații deschise se păstrează până se încheie.',
-    delEvidenceDone: 'Dovezi șterse', delEvidenceDoneBody: (n: number) => (n === 0 ? 'Nu era nicio fotografie de șters.' : `Au fost șterse fotografiile de la ${n === 1 ? 'o dovadă' : `${n} dovezi`}.`),
+    delEvidenceDone: 'Dovezi șterse', delEvidenceDoneBody: (n: number, kept = 0) => [
+      n === 0 && kept === 0 ? 'Nu era nicio fotografie de șters.' : n === 0 ? 'Deocamdată nu s-a putut șterge nicio fotografie.' : `Au fost șterse fotografiile de la ${n === 1 ? 'o dovadă' : `${n} dovezi`}.`,
+      kept > 0 ? `Fotografiile de la ${kept === 1 ? 'o dovadă sunt păstrate' : `${kept} dovezi sunt păstrate`} deocamdată: sunt încă necesare pentru o verificare în curs, o contestație deschisă sau perioada de contestare. Șterge din nou după aceea — sau șterge-ți contul ca să elimini totul acum.` : '',
+    ].filter(Boolean).join(' '),
     export: 'Exportă datele mele (JSON)', preparing: 'Se pregătește…',
     delWhat: 'Ștergerea contului e definitivă și nu poate fi anulată. Ștergem imediat:',
     delList: ['Datele de autentificare (email, parolă, metode de login)', 'Profilul, poza, numele de utilizator și setările', 'Angajamentele, provocările, programul și istoricul', 'Fotografiile-dovadă și analizele AI', 'Punctele, seriile, locul din Arenă, partenerii și conversațiile cu coach-ul', 'Un abonament web (Stripe) se anulează imediat — fără alte plăți'],

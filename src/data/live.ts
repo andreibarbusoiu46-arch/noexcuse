@@ -200,7 +200,8 @@ export const liveApi: Api = {
     return withPhotoLinks(data, links, new Date());
   },
   async deleteEvidence() {
-    return (await callFunction<{ deleted: number; kept: number }>('privacy', { action: 'delete_evidence' })).deleted;
+    const r = await callFunction<{ deleted: number; kept?: number }>('privacy', { action: 'delete_evidence' });
+    return { deleted: r.deleted ?? 0, kept: r.kept ?? 0 };
   },
   async archiveHabit(id) {
     await liveApi.updateHabit(id, { archived_at: new Date().toISOString() });

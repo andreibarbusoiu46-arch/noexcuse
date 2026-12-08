@@ -440,7 +440,8 @@ export interface Api {
   /** Everything stored about the account, as JSON (photos excluded). */
   exportMyData(): Promise<unknown>;
   /** Deletes every evidence photo from storage. Results and points stay. */
-  deleteEvidence(): Promise<number>;
+  /** Photos deleted, and photos kept because a verification, appeal or appeal window still needs them. */
+  deleteEvidence(): Promise<{ deleted: number; kept: number }>;
   /** Archived commitments keep their history and can't be restored. */
   archiveHabit(id: string): Promise<void>;
   /** Settled and upcoming targets of one commitment, newest first. */

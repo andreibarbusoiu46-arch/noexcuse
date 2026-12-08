@@ -138,18 +138,35 @@ Deno.serve(async (req) => {
     ok("export: another user can't get a link to my photo", !!signB.error || !signB.data?.[0]?.signedUrl, signB.data);
 
     // ---------- evidence deletion ----------
+    // Photos a running verification, an open appeal or the appeal window still needs are KEPT, and reported.
+    const dir = proof.data!.storage_path.split("/").slice(0, 2).join("/");
+    const st = await admin.from("targets").select("status").eq("id", targetId).single();
+    if (st.data?.status === "pending") {
+      const keep = await call("privacy", A.token, { action: "delete_evidence" });
+      ok("delete evidence: a photo still needed for verification is kept and reported (kept ≥ 1)",
+        keep.status === 200 && Number(keep.body?.kept) >= 1 && Number(keep.body?.deleted) === 0, keep);
+      const still = await admin.storage.from("proofs").list(dir);
+      ok("delete evidence: the kept photo is still stored (retries can use it)", (still.data ?? []).length >= 1, still.data);
+      // Settle it the way a verdict does (fixture: the AI may be unconfigured here), so it is no longer needed.
+      const ap = await admin.rpc("apply_verdict", { p_proof_id: proof.data!.id, p_outcome: "verified", p_critique: "selftest fixture",
+        p_confidence: 1, p_model: "selftest", p_raw: { selftest: true } });
+      ok("fixture: verdict applied to settle the commitment", !ap.error, ap.error);
+    }
     const before = await points(A.id, targetId);
     const del = await call("privacy", A.token, { action: "delete_evidence" });
-    ok("delete evidence: 200 and complete", del.status === 200, del);
+    ok("delete evidence: 200, complete, the photo counted as deleted", del.status === 200 && Number(del.body?.deleted) >= 1, del);
     const after = await admin.from("proofs").select("evidence_deleted_at").eq("id", proof.data!.id).single();
     ok("delete evidence: the proof is marked deleted", !!after.data?.evidence_deleted_at, after.data);
-    const gone = await admin.storage.from("proofs").list(proof.data!.storage_path.split("/").slice(0, 2).join("/"));
+    const gone = await admin.storage.from("proofs").list(dir);
     ok("delete evidence: the photo file is gone from storage", (gone.data ?? []).length === 0, gone.data);
     const dl2 = link ? await fetch(link) : null;
     ok("delete evidence: the old download link no longer opens the photo", !!dl2 && dl2.status >= 400, dl2?.status);
     await dl2?.body?.cancel();
     const pAfter = await points(A.id, targetId);
     ok("delete evidence: points and history unchanged", pAfter.sum === before.sum && pAfter.count === before.count, pAfter);
+    const exAfter = await A.db.rpc("export_my_data");
+    const live = ((exAfter.data as { proofs?: { evidence_deleted_at: string | null }[] } | null)?.proofs ?? []).filter((x) => !x.evidence_deleted_at);
+    ok("delete evidence: the next export offers no link to the deleted photo", live.length === 0, live.length);
 
     // ---------- account deletion ----------
     const da = await call("delete-account", A.token, {});
