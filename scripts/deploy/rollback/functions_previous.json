@@ -1,0 +1,12 @@
+{
+  "_comment": "Production Edge Function pins BEFORE the PR #5/#6 installation (read 7–8 Dec 2026). Rollback = redeploy the shim of each function at its previous commit with the SAME verify_jwt (scripts/deploy/functions.json). start-proof is a minified bundle that is not redeployed by the installation, so it needs no rollback.",
+  "verify-proof":       "cad03320bc412bc393a7fe8628afd45f60d3d35b",
+  "cron-tick":          "cad03320bc412bc393a7fe8628afd45f60d3d35b",
+  "appeal-proof":       "cad03320bc412bc393a7fe8628afd45f60d3d35b",
+  "challenge-generate": "cad03320bc412bc393a7fe8628afd45f60d3d35b",
+  "coach":              "cad03320bc412bc393a7fe8628afd45f60d3d35b",
+  "ai-health":          "cad03320bc412bc393a7fe8628afd45f60d3d35b",
+  "ai-selftest":        "cad03320bc412bc393a7fe8628afd45f60d3d35b",
+  "privacy":            "9e3a60cf3a5c7b6c58ea8a5acf46038a1ea4ff10",
+  "delete-account":     "78c4b2b6e234aaa5a8cb07fc6dedee81d61989a8"
+}
