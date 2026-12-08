@@ -53,8 +53,10 @@ Deno.serve(async (req) => {
     return { status: r.status, body: await r.json().catch(() => null) as Record<string, unknown> | null };
   };
   const points = async (uid: string, targetId: string) => {
-    const { data } = await admin.from("score_events").select("points").eq("user_id", uid).eq("target_id", targetId);
-    return { count: (data ?? []).length, sum: (data ?? []).reduce((s, e) => s + Number(e.points), 0) };
+    // The column is `delta`. A failed query must fail the test, never read as "0 points".
+    const { data, error } = await admin.from("score_events").select("delta").eq("user_id", uid).eq("target_id", targetId);
+    if (error) throw new Error(`score_events: ${error.message}`);
+    return { count: (data ?? []).length, sum: (data ?? []).reduce((s, e) => s + Number(e.delta), 0) };
   };
 
   try {
