@@ -34,6 +34,16 @@
   "three/addons/": "/l/vendor/three-addons/"
 } }
 </script>
+<script id="auth-forward">
+/* Supabase sends people to the Site URL (this page) when a link's redirect isn't allow-listed. A sign-in, confirm or
+   reset link must still work: forward its token (query or #fragment) to the app's callback before anything renders. */
+(function (l) {
+  var q = l.search || '', h = l.hash || '';
+  if (/[?&](code|token_hash|error_code)=/.test(q) || /^#(.*&)?(access_token|refresh_token|error_code|error_description)=/.test(h)) {
+    l.replace('/auth/callback' + q + h);
+  }
+})(window.location);
+</script>
 <script>document.documentElement.classList.add('js');</script>
 </head>
 <body>
