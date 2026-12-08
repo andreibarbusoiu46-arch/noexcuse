@@ -133,6 +133,8 @@ Deno.serve(async (req) => {
     const link = sign.data?.[0]?.signedUrl;
     const dl = link ? await fetch(link) : null;
     ok("export: photo download link works for the owner", !!dl && dl.status === 200 && (dl.headers.get("content-type") ?? "").includes("jpeg"), { status: dl?.status, err: sign.error });
+    const hdrs = (r: Response | null) => r ? { status: r.status, cache_control: r.headers.get("cache-control"), cdn: r.headers.get("cf-cache-status"), age: r.headers.get("age") } : null;
+    info.link_before_delete = hdrs(dl);
     await dl?.body?.cancel();
     const signB = await B.db.storage.from("proofs").createSignedUrls([proof.data!.storage_path], 600);
     ok("export: another user can't get a link to my photo", !!signB.error || !signB.data?.[0]?.signedUrl, signB.data);
@@ -159,9 +161,18 @@ Deno.serve(async (req) => {
     ok("delete evidence: the proof is marked deleted", !!after.data?.evidence_deleted_at, after.data);
     const gone = await admin.storage.from("proofs").list(dir);
     ok("delete evidence: the photo file is gone from storage", (gone.data ?? []).length === 0, gone.data);
-    const dl2 = link ? await fetch(link) : null;
-    ok("delete evidence: the old download link no longer opens the photo", !!dl2 && dl2.status >= 400, dl2?.status);
-    await dl2?.body?.cancel();
+    // The file is gone at once; a CDN copy may take a few seconds to be purged. Allow up to ~20 s, report each try.
+    const tries: unknown[] = [];
+    let closed = false;
+    for (let i = 0; i < 5 && !closed && link; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 5000));
+      const r = await fetch(link);
+      tries.push(hdrs(r));
+      closed = r.status >= 400;
+      await r.body?.cancel();
+    }
+    info.link_after_delete = tries;
+    ok("delete evidence: the old download link stops opening the photo within ~20 s", closed, tries);
     const pAfter = await points(A.id, targetId);
     ok("delete evidence: points and history unchanged", pAfter.sum === before.sum && pAfter.count === before.count, pAfter);
     const exAfter = await A.db.rpc("export_my_data");
