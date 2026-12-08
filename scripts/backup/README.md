@@ -4,10 +4,15 @@ The production project is on the Supabase Free plan: there is **no automatic bac
 installation, the owner takes this backup **on their own computer**. The files contain personal data: keep them
 private, never commit them, never upload them to staging.
 
-## Needs
-- Supabase CLI and **Docker Desktop** running (the CLI's dump runs in Docker).
-- The production database connection string: Supabase → project `noexcuse` → **Connect** → *Session pooler* URI, with the database password.
-  Do not paste it into chat or commit it.
+## Needs (one-time setup, ~15 min)
+1. **Docker Desktop**: install from docker.com and start it (the CLI's dump runs in Docker).
+2. **Supabase CLI**: macOS `brew install supabase/tap/supabase`; Windows `scoop install supabase`; or `npx supabase …` instead of `supabase …`.
+3. **Node.js** (for the verifier): `node --version` must print v18 or later.
+4. **This repository** on your computer (`git clone https://github.com/andreibarbusoiu46-arch/noexcuse`), for `scripts/backup/`.
+5. **The production connection string**: supabase.com → project **noexcuse** → **Connect** (top bar) → *Session pooler* → copy the URI and
+   put your database password in place of `[YOUR-PASSWORD]`. If you don't know the password: **Project Settings → Database → Reset database
+   password** — this changes a production credential (the app and Edge Functions don't use it, but anything else you connected with it stops),
+   so do it deliberately. Never paste the URI into chat or commit it.
 
 ## 1. Dump (official commands)
 ```bash
