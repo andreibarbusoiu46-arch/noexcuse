@@ -1,5 +1,5 @@
 // Internal end-to-end test of web subscriptions against Stripe TEST MODE (refuses live keys).
-// POST with the Vault cron secret, body { phase: "a" | "b" } (two phases keep each call under the time limit).
+// POST with the Vault cron secret, body { phase: "a" | "b" | "c" | "d" } (phases keep each call under the time limit).
 // Uses throw-away confirmed users (@example.com) and Stripe test clocks to move time forward, and checks that
 // what Stripe does reaches our database through the real webhook (signature check, de-duplication, sync).
 // Everything it creates — users, customers, clocks — is deleted at the end, even on failure.
@@ -154,6 +154,44 @@ Deno.serve(async (req) => {
       ok("webhook: forged event not recorded", dup === 0, dup);
       const { data: evs } = await admin.from("stripe_events").select("id").order("received_at", { ascending: false }).limit(200);
       ok("webhook: real events arrived and each id is stored once", (evs ?? []).length > 0 && new Set((evs ?? []).map((e) => e.id)).size === (evs ?? []).length, (evs ?? []).length);
+    }
+    if (phase === "c") {
+      // ---- Renewal failure: a paying subscriber's card is declined at the next renewal ----
+      const E = await makeUser();
+      const c = await clockCustomer(E.id, "pm_card_visa");
+      const price = await priceId();
+      await stripe(key, "POST", "/subscriptions", { customer: c.customer, items: [{ price }], metadata: { user_id: E.id } });
+      const r1 = await waitRow(E.id, (r) => r.status === "active" && r.latest_invoice_status === "paid", 45_000);
+      ok("renewal failure: first month paid, Premium active", r1?.status === "active" && await premium(E.id), r1);
+      const bad = await stripe<{ id: string }>(key, "POST", "/payment_methods/pm_card_chargeCustomerFail/attach", { customer: c.customer });
+      await stripe(key, "POST", `/customers/${c.customer}`, { invoice_settings: { default_payment_method: bad.id } });
+      const end1 = r1 ? new Date(r1.current_period_end as string).getTime() / 1000 : c.now + 31 * 86400;
+      ok("clock: advanced past the renewal date", await advance(c.clock, end1 + 3 * 3600));
+      const r2 = await waitRow(E.id, (r) => r.status === "past_due" || r.status === "unpaid" || r.status === "canceled", 45_000);
+      ok("renewal failure: declined renewal → past_due synced, Premium removed", !!r2 && r2.status !== "active" && !(await premium(E.id)), r2);
+      const ent = await E.db.rpc("get_entitlement");
+      ok("renewal failure: the app shows the failed payment", ent.data?.payment_failed === true || ent.data?.status === "canceled", ent.data);
+    }
+
+    if (phase === "d") {
+      // ---- Expiry: cancelled at period end, then the period runs out ----
+      const F = await makeUser();
+      const c = await clockCustomer(F.id, "pm_card_visa");
+      const price = await priceId();
+      const sub = await stripe<{ id: string }>(key, "POST", "/subscriptions", { customer: c.customer, items: [{ price }], metadata: { user_id: F.id } });
+      const r1 = await waitRow(F.id, (r) => r.status === "active" && r.latest_invoice_status === "paid", 45_000);
+      ok("expiry: paid month active", r1?.status === "active" && await premium(F.id), r1);
+      await stripe(key, "POST", `/subscriptions/${sub.id}`, { cancel_at_period_end: true });
+      const r2 = await waitRow(F.id, (r) => r.cancel_at_period_end === true);
+      ok("expiry: cancellation scheduled, Premium kept until the period ends", r2?.cancel_at_period_end === true && await premium(F.id), r2);
+      const end1 = r1 ? new Date(r1.current_period_end as string).getTime() / 1000 : c.now + 31 * 86400;
+      ok("clock: advanced past the period end", await advance(c.clock, end1 + 2 * 3600));
+      const r3 = await waitRow(F.id, (r) => r.status === "canceled", 45_000);
+      ok("expiry: subscription ended → canceled synced, Premium removed", r3?.status === "canceled" && !(await premium(F.id)), r3);
+      const inv = await stripe<{ data: { amount_paid: number }[] }>(key, "GET", "/invoices", { customer: c.customer, limit: 10 });
+      ok("expiry: no charge after the cancellation (one paid invoice only)", inv.data.filter((i) => i.amount_paid > 0).length === 1, inv.data.length);
+      const ent = await F.db.rpc("get_entitlement");
+      ok("expiry: the app no longer reports Premium", ent.data?.status !== "active" && ent.data?.status !== "trialing", ent.data);
     }
   } catch (e) {
     ok("run completed without exceptions", false, e instanceof Error ? e.message : String(e));
