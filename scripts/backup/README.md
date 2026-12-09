@@ -32,7 +32,11 @@ Supabase → `noexcuse` → **SQL Editor** → run `scripts/backup/row_counts.sq
 node scripts/backup/verify-backup.mjs ~/noexcuse-backup-YYYYMMDD
 ```
 It must print **`BACKUP VALID`**: all three files present and non-empty, every app table in the schema, and for
-every table the rows in the dump equal the live count. Tested on real dumps (COPY and INSERT formats; a dump with
+every table the rows in the dump equal the live count. Sessions, tokens and logs (`auth.sessions`, `auth.refresh_tokens`,
+`notification_log`, `ai_usage`, …) change by themselves every minute, so a difference of up to 50 rows there is accepted
+and printed as a `note:` line; user data must match exactly. If it reports a small difference in user data
+(e.g. `public.targets`), cron changed it between the two steps: run the `data.sql` dump and `row_counts.sql` again,
+back to back. Tested on real dumps (COPY and INSERT formats; a dump with
 one row removed is reported as invalid).
 
 ## 4. Optional: full restore test, locally

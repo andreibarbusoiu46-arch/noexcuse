@@ -1,7 +1,8 @@
 // node scripts/backup/verify-backup.mjs <dir>   — checks a production dump WITHOUT touching production.
 // <dir> holds roles.sql, schema.sql, data.sql (from `supabase db dump`) and counts.json (from row_counts.sql,
 // taken right after the dump). Checks: files present and non-empty; every public table of the app is in the
-// schema; for each table, the rows in data.sql equal the live count at dump time (COPY or INSERT dumps).
+// schema; for each table, the rows in data.sql equal the live count at dump time (COPY or INSERT dumps); sessions,
+// tokens and logs may differ by a few rows (they change on their own), user data must match exactly.
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
@@ -21,6 +22,11 @@ const APP_TABLES = ['profiles', 'habits', 'targets', 'proofs', 'proof_items', 's
   'appeals', 'coach_messages', 'entitlements', 'stripe_subscriptions', 'billing_customers', 'ai_usage', 'audit_log'];
 for (const t of APP_TABLES) if (!new RegExp(`CREATE TABLE (IF NOT EXISTS )?"?public"?\\."?${t}"?`, 'i').test(schema)) fail.push(`schema: public.${t} missing`);
 
+// Operational tables that change by themselves between the dump and the live count.
+const VOLATILE = new Set(['auth.sessions', 'auth.refresh_tokens', 'auth.mfa_amr_claims', 'auth.one_time_tokens', 'auth.flow_state',
+  'auth.audit_log_entries', 'public.notification_log', 'public.audit_log', 'public.ai_usage']);
+const VOLATILE_SLACK = 50;
+
 // Rows per table in the data dump.
 const rows = {};
 const copyRe = /^COPY "?(\w+)"?\."?(\w+)"? \([^)]*\) FROM stdin;\n([\s\S]*?)^\\\.$/gm;
@@ -39,7 +45,13 @@ if (existsSync(`${dir}/counts.json`)) {
   for (const [t, n] of Object.entries(counts)) {
     if (Number(n) === 0 && !rows[t]) continue;
     compared++;
-    if ((rows[t] ?? 0) !== Number(n)) fail.push(`rows: ${t} live ${n}, in dump ${rows[t] ?? 0}`);
+    const diff = Number(n) - (rows[t] ?? 0);
+    if (diff === 0) continue;
+    // Sessions, tokens and logs change on their own every minute (logins, cron), so the count taken a moment after
+    // the dump can differ a little. User data (profiles, habits, targets, proofs, scores, payments…) must match exactly.
+    if (VOLATILE.has(t) && Math.abs(diff) <= VOLATILE_SLACK && (rows[t] ?? 0) > 0 === Number(n) > 0) {
+      out.push(`note: ${t} changed by ${diff > 0 ? '+' : ''}${diff} rows since the dump (operational table, accepted)`);
+    } else fail.push(`rows: ${t} live ${n}, in dump ${rows[t] ?? 0}`);
   }
   out.push(`row counts compared for ${compared} non-empty tables`);
 } else out.push('counts.json not found: row counts NOT compared (run row_counts.sql right after the dump)');

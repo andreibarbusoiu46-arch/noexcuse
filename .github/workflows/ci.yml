@@ -32,6 +32,7 @@ jobs:
       - run: node scripts/build-vercel.test.mjs
       - run: node scripts/deploy/functions.test.mjs
       - run: node scripts/landing-auth-forward.test.mjs
+      - run: node scripts/backup/verify-backup.test.mjs
       # Demo build: no backend values needed, and nothing is published.
       - run: npx expo export -p web --output-dir dist && node scripts/web-landing.mjs
         env:
