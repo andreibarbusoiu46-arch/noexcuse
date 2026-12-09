@@ -116,6 +116,7 @@ function Navigator({ fontsReady }: { fontsReady: boolean }) {
         <Stack.Screen name="partners" />
         <Stack.Screen name="share" />
         <Stack.Screen name="achievements" />
+        <Stack.Screen name="marketing" />
         <Stack.Screen name="paywall" options={{ presentation: 'modal' }} />
       </Stack.Protected>
       <Stack.Protected guard={signedIn && !ageOk}>

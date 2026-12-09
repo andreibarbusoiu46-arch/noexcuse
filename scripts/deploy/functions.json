@@ -48,6 +48,14 @@
       "verify_jwt": false,
       "auth": "internal"
     },
+    "marketing-tick": {
+      "verify_jwt": false,
+      "auth": "internal",
+      "needs": [
+        "migration:marketing_engine",
+        "migration:marketing_worker"
+      ]
+    },
     "ai-health": {
       "verify_jwt": false,
       "auth": "internal"
