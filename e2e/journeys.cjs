@@ -368,6 +368,19 @@ const dismissOk = async (p) => { const ok = p.getByRole('button', { name: 'OK' }
     return 'confirmation shown; cancelled';
   });
 
+  await journey('Web billing texts: Settings never tells a web user to manage or cancel through Apple ID', async (p) => {
+    await go(p, '/settings');
+    const b = p.getByText('Delete account').first();
+    await b.scrollIntoViewIfNeeded(); await b.click();
+    await p.waitForTimeout(700);
+    const t = await body(p);
+    if (/Apple ID|App Store subscription/i.test(t)) throw new Error('Apple ID text shown on the web: ' + (/[^.]*Apple ID[^.]*\./.exec(t)?.[0] ?? ''));
+    if (!/cancelled automatically when you delete your account/.test(t)) throw new Error('web deletion note missing');
+    const premium = /Payments are processed by Stripe/.test(t);
+    await p.getByRole('button', { name: 'Cancel' }).first().click().catch(() => {});
+    return `no Apple ID text; deletion note says the web subscription is cancelled automatically${premium ? '; Stripe billing note shown' : ''}`;
+  });
+
   await journey('Delete account asks for confirmation and can be cancelled', async (p) => {
     await go(p, '/settings');
     const b = p.getByText('Delete account').first();

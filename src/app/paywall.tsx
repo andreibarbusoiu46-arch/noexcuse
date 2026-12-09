@@ -45,7 +45,7 @@ export default function Paywall() {
   async function finish(premiumOnDevice: boolean) {
     if (!premiumOnDevice) {
       haptics.warning();
-      setMessage({ tone: 'secondary', text: t.paywall.noSub });
+      setMessage({ tone: 'secondary', text: Platform.OS === 'web' ? t.paywall.noSubWeb : t.paywall.noSub });
       return;
     }
     await api.refreshEntitlement().catch(() => null);

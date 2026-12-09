@@ -350,7 +350,7 @@ export default function Settings() {
           <T variant="caption" tone="secondary">
             {!premium ? t.settings.freeBody : until ? (e?.will_renew === false ? t.settings.ends(until) : t.settings.renews(until)) : t.settings.activeBody}
           </T>
-          {premium && <T variant="caption" tone="tertiary">{t.settings.billing}</T>}
+          {premium && <T variant="caption" tone="tertiary">{Platform.OS === 'web' ? t.settings.billingWeb : t.settings.billing}</T>}
         </Card>
         {!premium && <Button label={t.settings.upgrade} icon="Sparkle" onPress={() => router.push('/paywall')} />}
         <Card padding={0} style={{ gap: 0 }}>
@@ -367,7 +367,7 @@ export default function Settings() {
             <T variant="bodyStrong" tone="danger">{t.settings.delAccountTitle}</T>
             <T variant="bodySmall" tone="secondary">{t.settings.delWhat}</T>
             {t.settings.delList.map((x) => <T key={x} variant="caption" tone="secondary">• {x}</T>)}
-            <T variant="caption" tone="tertiary">{t.settings.delKeep}</T>
+            <T variant="caption" tone="tertiary">{Platform.OS === 'web' ? t.settings.delKeepWeb : t.settings.delKeep}</T>
             <Button kind="glass" label={busy === 'export' ? t.settings.preparing : t.settings.export} onPress={exportData} disabled={!!busy} />
             <Field label={t.settings.delType(delWord)} value={del.typed} onChangeText={(typed) => setDel((x) => ({ ...x, typed }))} autoCapitalize="characters" autoCorrect={false} />
             <Button kind="danger" label={t.settings.delConfirm} icon="Trash" loading={busy === 'del'} disabled={del.typed.trim().toUpperCase() !== delWord || !!busy} onPress={deleteAccount} />
