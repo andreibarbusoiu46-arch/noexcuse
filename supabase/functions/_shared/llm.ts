@@ -5,7 +5,7 @@
 // Nothing here logs prompts, images or answers — only status codes, timings and token counts.
 
 export type Provider = "gemini" | "openai";
-export type Feature = "verify" | "appeal" | "coach" | "generate" | "selftest";
+export type Feature = "verify" | "appeal" | "coach" | "generate" | "selftest" | "marketing";
 
 export type LlmPart = { text: string } | { image: { mimeType: "image/jpeg" | "image/png" | "image/webp"; base64: string } };
 

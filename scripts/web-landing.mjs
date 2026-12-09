@@ -23,7 +23,13 @@ const legal = [
 ].filter(Boolean).join('\n      ');
 const landing = readFileSync('web/landing.html', 'utf8');
 if (!landing.includes('<!--legal-links-->')) throw new Error('landing.html lost its <!--legal-links--> marker');
-writeFileSync('dist/index.html', landing.replace('<!--legal-links-->', legal));
+if (!landing.includes('<!--nx-config-->')) throw new Error('landing.html lost its <!--nx-config--> marker');
+// Waitlist + cookieless visit counter: the same publishable Supabase URL and anon key the app uses. Without them
+// the form stays hidden and nothing is counted (never a form that silently goes nowhere).
+const api = process.env.EXPO_PUBLIC_SUPABASE_URL && process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY
+  ? `<meta name="nx-api" content="${esc(process.env.EXPO_PUBLIC_SUPABASE_URL)}" data-key="${esc(process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY)}">`
+  : '';
+writeFileSync('dist/index.html', landing.replace('<!--legal-links-->', legal).replace('<!--nx-config-->', api));
 cpSync('web/l', 'dist/l', { recursive: true });
 copyFileSync('web/robots.txt', 'dist/robots.txt');
 copyFileSync('web/sitemap.xml', 'dist/sitemap.xml');

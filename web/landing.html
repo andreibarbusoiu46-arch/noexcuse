@@ -27,6 +27,7 @@
 <link rel="preload" href="l/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="l/fonts.css">
 <link rel="stylesheet" href="l/landing.css">
+<!--nx-config-->
 <link rel="modulepreload" href="/l/vendor/three.module.js">
 <script type="importmap">
 { "imports": {
@@ -374,6 +375,16 @@
         <a class="btn btn-solid" href="/onboarding" data-cta="final">Start your first commitment</a>
         <a class="btn btn-ghost" href="/sign-in">Sign in</a>
       </div>
+      <form class="waitlist" id="waitlist" novalidate hidden>
+        <p class="waitlist-lede">The iPhone app comes next. Leave your e-mail and we’ll write once, when it’s out.</p>
+        <div class="waitlist-row">
+          <label class="sr-only" for="wl-email">E-mail</label>
+          <input id="wl-email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" required maxlength="254">
+          <button class="btn btn-ghost" type="submit">Notify me</button>
+        </div>
+        <label class="waitlist-consent"><input type="checkbox" name="consent" required> E-mail me about the NoExcuse iPhone launch. Nothing else; unsubscribe any time.</label>
+        <p class="waitlist-status" role="status" aria-live="polite"></p>
+      </form>
     </div>
   </section>
 </main>
