@@ -81,9 +81,12 @@ Deno.serve(async (req) => {
     .from("proofs")
     .select("id, user_id, storage_path, attempts, created_at, judged_at, target:targets!inner(id, status, habit:habits!inner(title))")
     .in("outcome", ["processing", "error"])
+    // Only proofs whose target can still be settled. Proofs of excused/settled targets stay "error" forever;
+    // filtering them after the query let a handful of them fill the batch and starve every real retry.
+    .eq("target.status", "pending")
     .or(idle)
     .order("created_at")
-    .limit(50);
+    .limit(20);
   let worked = 0;
   // deno-lint-ignore no-explicit-any
   for (const p of (stuck ?? []) as any[]) {
