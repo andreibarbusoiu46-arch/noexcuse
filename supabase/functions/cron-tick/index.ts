@@ -13,7 +13,7 @@ import { runAppealReview } from "../_shared/appeal.ts";
 import { loadEvidence, storedNotes } from "../_shared/evidence.ts";
 import { adminClient, fail, json } from "../_shared/http.ts";
 import { ACHIEVEMENT_RO, copy, type Lang, notifyOnce } from "../_shared/push.ts";
-import { formatLocalTime, MAX_VERIFY_ATTEMPTS, windowBounds } from "../_shared/rules.ts";
+import { formatLocalTime, MAX_VERIFY_ATTEMPTS, RETRIES_PER_TICK, RETRY_IDLE_MS, retryDue, retryIdleMs, staleFilter, windowBounds } from "../_shared/rules.ts";
 import { safeEqual } from "../_shared/revenuecat.ts";
 import { judgeAndApply } from "../_shared/verify.ts";
 
@@ -70,14 +70,27 @@ Deno.serve(async (req) => {
   }
 
   // 4
+  // A proof is retried only when nobody has worked on it for RETRY_IDLE_MS: a live verification can take
+  // ~2.5 minutes (3 AI attempts), and ticks overlap. Each retry first claims the proof by moving judged_at
+  // (the time of the last attempt) forward with a conditional update, so one proof is never judged twice
+  // at the same time (no duplicate AI calls, no double scoring). Few per tick: each can take minutes.
+  // Retries back off (retryIdleMs: 4, 8, 16 … 60 min after each attempt) so a long provider outage still
+  // ends in a real verdict; candidates are read past the base idle time, each is then checked against its own wait.
+  const idle = staleFilter(new Date(now.getTime() - RETRY_IDLE_MS).toISOString());
   const { data: stuck } = await db
     .from("proofs")
-    .select("id, user_id, storage_path, attempts, created_at, target:targets!inner(id, status, habit:habits!inner(title))")
+    .select("id, user_id, storage_path, attempts, created_at, judged_at, target:targets!inner(id, status, habit:habits!inner(title))")
     .in("outcome", ["processing", "error"])
-    .lt("created_at", new Date(now.getTime() - 2 * 60_000).toISOString())
-    .limit(10);
+    // Only proofs whose target can still be settled. Proofs of excused/settled targets stay "error" forever;
+    // filtering them after the query let a handful of them fill the batch and starve every real retry.
+    .eq("target.status", "pending")
+    .or(idle)
+    .order("created_at")
+    .limit(20);
+  let worked = 0;
   // deno-lint-ignore no-explicit-any
   for (const p of (stuck ?? []) as any[]) {
+    if (worked >= RETRIES_PER_TICK) break;
     if (p.target.status !== "pending") continue;
     const tooOld = now.getTime() - new Date(p.created_at).getTime() > 24 * 3600_000;
     if (p.attempts >= MAX_VERIFY_ATTEMPTS || tooOld) {
@@ -85,6 +98,12 @@ Deno.serve(async (req) => {
       if (ok) { report.excused++; await notifyOnce(db, p.user_id, "excused", p.target.id, copy.excused(p.target.habit.title)); }
       continue;
     }
+    if (!retryDue(p.attempts, p.judged_at ?? p.created_at, now)) continue; // not yet: this proof's own back-off
+    const own = staleFilter(new Date(now.getTime() - retryIdleMs(p.attempts)).toISOString());
+    const { data: claimed } = await db.from("proofs").update({ judged_at: now.toISOString() })
+      .eq("id", p.id).in("outcome", ["processing", "error"]).or(own).select("id");
+    if (!claimed?.length) continue; // another tick (or the live request) is on it
+    worked++;
     const images = await loadEvidence(db, p);
     if (!images) continue;
     const notes = await storedNotes(db, p.user_id, p.target.id, p.id).catch(() => []);

@@ -13,6 +13,7 @@ import { PasswordField } from '@/components/PasswordField';
 import { Screen } from '@/components/Screen';
 import { Tap } from '@/components/Tap';
 import { T } from '@/components/Text';
+import { ageMetadata } from '@/lib/age';
 import { authError, authProviders, authUrl, isEmail, passwordStrength, remembering, setRemember } from '@/lib/auth';
 import { config } from '@/lib/config';
 import { haptics } from '@/lib/haptics';
@@ -47,6 +48,7 @@ export default function SignIn() {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [remember, setRem] = useState(remembering());
+  const [adult, setAdult] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -100,10 +102,11 @@ export default function SignIn() {
     const s = passwordStrength(password, addr());
     if (!s.ok) return fail(`${t.auth.err.weak} ${s.problems.join(' · ')}`);
     if (password !== confirm) return fail(t.auth.mismatch);
+    if (!adult) return fail(t.age.signupNeeded(config.minAge));
     setBusy(true); setError(null);
     const { data, error: e } = await supabase.auth.signUp({
       email: addr(), password,
-      options: { emailRedirectTo: authUrl('/auth/callback'), data: { display_name: name.trim().slice(0, 40), timezone: deviceTimeZone(), language: lang(), has_password: true } },
+      options: { emailRedirectTo: authUrl('/auth/callback'), data: { display_name: name.trim().slice(0, 40), timezone: deviceTimeZone(), language: lang(), has_password: true, ...ageMetadata() } },
     });
     setBusy(false);
     if (e) return fail(authError(e));
@@ -178,13 +181,14 @@ export default function SignIn() {
   }
 
   const open = (u: string) => { haptics.light(); void WebBrowser.openBrowserAsync(u); };
-  const legal = (
+  // Shown only when there is something to agree to (see config.termsUrl).
+  const legal = config.termsUrl ? (
     <T variant="caption" tone="tertiary" align="center">
       {t.signin.agree}{' '}
       <T variant="caption" tone="secondary" onPress={() => open(config.termsUrl)} accessibilityRole="link">{t.signin.terms}</T>
       {config.privacyUrl ? <>{' '}{t.signin.and}{' '}<T variant="caption" tone="secondary" onPress={() => open(config.privacyUrl)} accessibilityRole="link">{t.signin.privacy}</T></> : null}.
     </T>
-  );
+  ) : null;
   const rememberRow = Platform.OS === 'web' ? <ToggleRow title={t.auth.remember} value={remember} onChange={setRem} /> : null;
 
   let footer: React.ReactNode;
@@ -256,6 +260,8 @@ export default function SignIn() {
             <PasswordField label={t.signin.password} value={password} onChangeText={setPassword} mode="new" email={email} returnKeyType="next" />
             <PasswordField label={t.auth.confirm} value={confirm} onChangeText={setConfirm} mode="confirm" returnKeyType="go" onSubmitEditing={signUp} />
             {confirm.length > 0 && confirm !== password ? <T variant="caption" tone="warning">{t.auth.mismatch}</T> : null}
+            <ToggleRow title={t.age.signupToggle(config.minAge)} value={adult} onChange={setAdult} />
+            <T variant="caption" tone="tertiary">{t.auth.arenaNotice}</T>
           </View>
         )}
         {step === 'sent' && (

@@ -1,7 +1,9 @@
 import { ApiError, callFunction, supabase } from '@/lib/supabase';
+import { type PhotoLink, PHOTO_LINK_TTL_SECONDS, photoPathsFromExport, withPhotoLinks } from '@/shared/exportPhotos';
+
+import type { ProofOutcome, AiUsageOverview, Achievement, ArenaBoard, Api, Appeal, AppealResult, ArenaRow, CoachMessage, Partners, Plan, WeeklyReports, CaptureSession, ChallengeDetail, ChallengePlan, Challenges, Discipline, Entitlement, Habit, HabitInput, MissedDetail, Profile, ScoreEvent, Stats, Target, TargetReview, VerdictResult, WarRoom } from './types';
 
 const randomName = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
-import type { AiUsageOverview, Achievement, ArenaBoard, Api, Appeal, AppealResult, ArenaRow, CoachMessage, Partners, Plan, WeeklyReports, CaptureSession, ChallengeDetail, ChallengePlan, Challenges, Discipline, Entitlement, Habit, HabitInput, MissedDetail, Profile, ScoreEvent, Stats, Target, TargetReview, VerdictResult, WarRoom } from './types';
 
 const TARGET_SELECT = 'id, habit_id, local_date, due_at, status, settled_at, habit:habits!inner(id, title, category, activity, proof_hint, current_streak, is_active, verification_level)';
 const HABIT_SELECT = 'id, title, category, custom_category, description, notes, archived_at, verification_level, activity, proof_hint, target_time, weekdays, is_active, reminder_minutes, current_streak, longest_streak';
@@ -95,6 +97,9 @@ export const liveApi: Api = {
   },
   startProof: (targetId) => callFunction<CaptureSession>('start-proof', { target_id: targetId }),
   verifyProof: (sessionId, images) => callFunction<VerdictResult>('verify-proof', { session_id: sessionId, images }),
+  async proofForSession(sessionId) {
+    return (must(await supabase.from('proofs').select('id, outcome').eq('capture_session_id', sessionId).maybeSingle()) as { id: string; outcome: ProofOutcome } | null) ?? null;
+  },
   async getTargetReview(targetId) {
     const proof = (must(
       await supabase.from('proofs').select('id, outcome, critique, judged_at, level, requested_evidence, analysis').eq('target_id', targetId)
@@ -181,10 +186,22 @@ export const liveApi: Api = {
     return (await callFunction<{ plan: ChallengePlan }>('challenge-generate', input)).plan;
   },
   async exportMyData() {
-    return must(await supabase.rpc('export_my_data'));
+    const data = must(await supabase.rpc('export_my_data'));
+    // Copies of the photos themselves: signed links to the caller's own files (owner-only storage policy).
+    const { data: u } = await supabase.auth.getUser();
+    const paths = u.user ? photoPathsFromExport(data, u.user.id) : [];
+    const links: PhotoLink[] = [];
+    for (let i = 0; i < paths.length; i += 100) {
+      const batch = paths.slice(i, i + 100);
+      const { data: signed, error } = await supabase.storage.from('proofs').createSignedUrls(batch, PHOTO_LINK_TTL_SECONDS);
+      if (error || !signed) { links.push(...batch.map((path) => ({ path, url: null, error: 'link_failed' }))); continue; }
+      links.push(...signed.map((s, j) => ({ path: s.path ?? batch[j], url: s.signedUrl || null, ...(s.error ? { error: 'not_found' } : {}) })));
+    }
+    return withPhotoLinks(data, links, new Date());
   },
   async deleteEvidence() {
-    return (await callFunction<{ deleted: number; kept: number }>('privacy', { action: 'delete_evidence' })).deleted;
+    const r = await callFunction<{ deleted: number; kept?: number }>('privacy', { action: 'delete_evidence' });
+    return { deleted: r.deleted ?? 0, kept: r.kept ?? 0 };
   },
   async archiveHabit(id) {
     await liveApi.updateHabit(id, { archived_at: new Date().toISOString() });

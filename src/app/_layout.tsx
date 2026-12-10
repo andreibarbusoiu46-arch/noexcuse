@@ -1,3 +1,4 @@
+import { CrashScreen } from '@/components/CrashScreen';
 import { DialogHost } from '@/components/DialogHost';
 import { BodoniModa_500Medium } from '@expo-google-fonts/bodoni-moda/500Medium';
 import { BodoniModa_600SemiBold } from '@expo-google-fonts/bodoni-moda/600SemiBold';
@@ -7,7 +8,7 @@ import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold';
 import { Inter_700Bold } from '@expo-google-fonts/inter/700Bold';
 import { Inter_800ExtraBold } from '@expo-google-fonts/inter/800ExtraBold';
 import { useFonts } from 'expo-font';
-import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, DefaultTheme, type ErrorBoundaryProps, router, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
@@ -21,6 +22,11 @@ import { color } from '@/theme/tokens';
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 const WEB_FONT_GRACE_MS = 1200;
+
+/** A screen that throws while rendering shows a recovery screen instead of a blank app. */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  return <CrashScreen error={error} retry={retry} />;
+}
 
 
 export default function RootLayout() {
@@ -61,9 +67,11 @@ function Themed({ fontsReady }: { fontsReady: boolean }) {
 }
 
 function Navigator({ fontsReady }: { fontsReady: boolean }) {
-  const { ready, session } = useApp();
+  const { ready, session, ageOk } = useApp();
   const prefs = usePrefs();
   const signedIn = !!session;
+  /** Signed in, but the minimum-age declaration is still missing: only the age screen is reachable. */
+  const app = signedIn && ageOk;
   const show = ready && fontsReady && prefs.ready;
 
   // After a language or appearance change the navigator re-renders from scratch; go back to the
@@ -86,7 +94,7 @@ function Navigator({ fontsReady }: { fontsReady: boolean }) {
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: color.bg.base }, animation: Platform.OS === 'ios' ? 'default' : 'fade' }}>
       {/* Free and Premium use the same app; Premium features check the plan on the server. */}
-      <Stack.Protected guard={signedIn}>
+      <Stack.Protected guard={app}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="habit/new" options={sheet} />
         <Stack.Screen name="habit/[id]" options={sheet} />
@@ -109,6 +117,9 @@ function Navigator({ fontsReady }: { fontsReady: boolean }) {
         <Stack.Screen name="share" />
         <Stack.Screen name="achievements" />
         <Stack.Screen name="paywall" options={{ presentation: 'modal' }} />
+      </Stack.Protected>
+      <Stack.Protected guard={signedIn && !ageOk}>
+        <Stack.Screen name="age" />
       </Stack.Protected>
       {/* E-mail links and OAuth land here whether or not a session exists yet. */}
       <Stack.Screen name="auth/callback" />

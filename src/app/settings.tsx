@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import * as Sharing from 'expo-sharing';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { Linking, Platform, View } from 'react-native';
 import { BackHeader } from '@/components/BackHeader';
 import { SectionHeader, Segmented, ToggleRow } from '@/components/Blocks';
 import { Button } from '@/components/Button';
@@ -23,7 +23,7 @@ import { confirmDestructive, notify } from '@/lib/dialog';
 import { errorText } from '@/lib/errors';
 import { haptics } from '@/lib/haptics';
 import { useLoad } from '@/lib/hooks';
-import { manageSubscription, purchasesAvailable, restore } from '@/lib/purchases';
+import { purchasesAvailable, restore } from '@/lib/purchases';
 import { disablePush, enablePush, pushPermissionGranted } from '@/lib/push';
 import { supabase } from '@/lib/supabase';
 import { deviceTimeZone } from '@/lib/time';
@@ -168,9 +168,9 @@ export default function Settings() {
   const deleteEvidence = () => run('ev', async () => {
     const ok = await confirmDestructive(t.settings.delEvidenceTitle, t.settings.delEvidenceBody, t.settings.delete);
     if (!ok) return;
-    const n = await api.deleteEvidence();
+    const r = await api.deleteEvidence();
     haptics.success();
-    notify(t.settings.delEvidenceDone, t.settings.delEvidenceDoneBody(n));
+    notify(t.settings.delEvidenceDone, t.settings.delEvidenceDoneBody(r.deleted, r.kept));
   });
 
   const exportData = () => run('export', async () => {
@@ -326,9 +326,9 @@ export default function Settings() {
           <SettingsRow icon="Doc" label={busy === 'export' ? t.settings.preparing : t.settings.export} chevron={false} onPress={exportData} />
           <Divider />
           <SettingsRow icon="Shield" label={busy === 'all' ? t.settings.signingOut : t.settings.signOutAll} chevron={false} onPress={signOutAll} />
-          <Divider />
-          <SettingsRow icon="Doc" label={t.settings.terms} onPress={() => WebBrowser.openBrowserAsync(config.termsUrl)} />
+          {config.termsUrl ? (<><Divider /><SettingsRow icon="Doc" label={t.settings.terms} onPress={() => WebBrowser.openBrowserAsync(config.termsUrl)} /></>) : null}
           {config.privacyUrl ? (<><Divider /><SettingsRow icon="Lock" label={t.settings.privacyPolicy} onPress={() => WebBrowser.openBrowserAsync(config.privacyUrl)} /></>) : null}
+          {config.contactEmail ? (<><Divider /><SettingsRow icon="Doc" label={`${t.settings.contact} · ${config.contactEmail}`} chevron={false} onPress={() => Linking.openURL(`mailto:${config.contactEmail}`).catch(() => {})} /></>) : null}
         </Card>
         <T variant="caption" tone="tertiary">{t.settings.privacyNote}</T>
       </View>
@@ -350,7 +350,7 @@ export default function Settings() {
           <T variant="caption" tone="secondary">
             {!premium ? t.settings.freeBody : until ? (e?.will_renew === false ? t.settings.ends(until) : t.settings.renews(until)) : t.settings.activeBody}
           </T>
-          {premium && <T variant="caption" tone="tertiary">{t.settings.billing}</T>}
+          {premium && <T variant="caption" tone="tertiary">{Platform.OS === 'web' ? t.settings.billingWeb : t.settings.billing}</T>}
         </Card>
         {!premium && <Button label={t.settings.upgrade} icon="Sparkle" onPress={() => router.push('/paywall')} />}
         <Card padding={0} style={{ gap: 0 }}>
@@ -367,7 +367,7 @@ export default function Settings() {
             <T variant="bodyStrong" tone="danger">{t.settings.delAccountTitle}</T>
             <T variant="bodySmall" tone="secondary">{t.settings.delWhat}</T>
             {t.settings.delList.map((x) => <T key={x} variant="caption" tone="secondary">• {x}</T>)}
-            <T variant="caption" tone="tertiary">{t.settings.delKeep}</T>
+            <T variant="caption" tone="tertiary">{Platform.OS === 'web' ? t.settings.delKeepWeb : t.settings.delKeep}</T>
             <Button kind="glass" label={busy === 'export' ? t.settings.preparing : t.settings.export} onPress={exportData} disabled={!!busy} />
             <Field label={t.settings.delType(delWord)} value={del.typed} onChangeText={(typed) => setDel((x) => ({ ...x, typed }))} autoCapitalize="characters" autoCorrect={false} />
             <Button kind="danger" label={t.settings.delConfirm} icon="Trash" loading={busy === 'del'} disabled={del.typed.trim().toUpperCase() !== delWord || !!busy} onPress={deleteAccount} />

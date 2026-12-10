@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { api, type Profile } from '@/data';
 import { config, demoGate } from '@/lib/config';
 import { forgetPurchaser, getCustomerInfo, hasPremium, identifyPurchaser, onCustomerInfo, purchasesAvailable } from '@/lib/purchases';
+import { ageConfirmed, saveAgeConfirmation } from '@/lib/age';
 import { refreshPushTokenIfGranted } from '@/lib/push';
 import { supabase } from '@/lib/supabase';
 import { deviceTimeZone } from '@/lib/time';
@@ -16,6 +17,9 @@ interface AppState {
   refreshProfile: () => Promise<void>;
   refreshPremium: () => Promise<boolean>;
   signOut: () => Promise<void>;
+  /** The account holder has declared the minimum age (see lib/age.ts). */
+  ageOk: boolean;
+  confirmAge: () => Promise<void>;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -32,6 +36,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(config.demo && demoGate() !== 'signedout' ? DEMO_SESSION : null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [premium, setPremium] = useState(config.demo && demoGate() === null);
+  /** The account that confirmed its age in this app session (cleared implicitly when another account signs in). */
+  const [ageConfirmedFor, setAgeConfirmedFor] = useState<string | null>(null);
+  // Demo mode (design review, e2e): ?gate=age shows the age question; read once, like the other demo gates.
+  const [demoAgeGate] = useState(() => config.demo && demoGate() === 'age');
+  const ageOk = (!!session && ageConfirmedFor === session.user.id) || (config.demo ? !demoAgeGate : ageConfirmed(session));
+  const confirmAge = useCallback(async () => {
+    await saveAgeConfirmation();
+    setAgeConfirmedFor(session?.user.id ?? null);
+  }, [session]);
 
   const refreshProfile = useCallback(async () => {
     const p = await api.getProfile();
@@ -109,8 +122,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ ready, session, profile, premium, refreshProfile, refreshPremium, signOut }),
-    [ready, session, profile, premium, refreshProfile, refreshPremium, signOut],
+    () => ({ ready, session, profile, premium, refreshProfile, refreshPremium, signOut, ageOk, confirmAge }),
+    [ready, session, profile, premium, refreshProfile, refreshPremium, signOut, ageOk, confirmAge],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

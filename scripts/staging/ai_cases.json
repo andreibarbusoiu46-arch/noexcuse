@@ -1,0 +1,132 @@
+{
+ "_comment": "Staging AI check without owner photos: Wikimedia Commons images. expect = the outcome the rules call for (NOT_VERIFIED = anything but VERIFIED). Sent in 2 batches; the 'expect' field is ignored by the function.",
+ "batches": [
+  [
+   {
+    "name": "B1",
+    "title": "Read 20 pages",
+    "activity": "reading",
+    "level": "strict",
+    "images": [
+     {
+      "kind": "live",
+      "commons": "woman reading open book"
+     },
+     {
+      "kind": "live",
+      "commons": "open book pages close up"
+     }
+    ],
+    "expect": "NEEDS_MORE_EVIDENCE"
+   },
+   {
+    "name": "B8",
+    "title": "Read 20 pages",
+    "activity": "reading",
+    "level": "strict",
+    "images": [
+     {
+      "kind": "live",
+      "commons": "woman reading open book"
+     },
+     {
+      "kind": "live",
+      "commons": "man lifting barbell in gym"
+     }
+    ],
+    "expect": "NEEDS_MORE_EVIDENCE"
+   },
+   {
+    "name": "C1",
+    "title": "Go to the gym",
+    "level": "standard",
+    "images": [
+     {
+      "kind": "live",
+      "commons": "man lifting barbell in gym"
+     }
+    ],
+    "expect": "VERIFIED"
+   },
+   {
+    "name": "C2",
+    "title": "Drink a glass of water",
+    "level": "standard",
+    "images": [
+     {
+      "kind": "live",
+      "commons": "woman drinking glass of water"
+     }
+    ],
+    "expect": "VERIFIED"
+   },
+   {
+    "name": "C3",
+    "title": "Read 20 pages",
+    "level": "standard",
+    "images": [
+     {
+      "kind": "live",
+      "commons": "red sports car"
+     }
+    ],
+    "expect": "REJECTED"
+   }
+  ],
+  [
+   {
+    "name": "C4",
+    "title": "Read 20 pages",
+    "level": "standard",
+    "images": [
+     {
+      "kind": "live",
+      "commons": "books on bookshelf"
+     }
+    ],
+    "expect": "NEEDS_MORE_EVIDENCE"
+   },
+   {
+    "name": "C5",
+    "title": "Drink a glass of water",
+    "level": "standard",
+    "images": [
+     {
+      "kind": "live",
+      "commons": "drinking glass of water"
+     }
+    ],
+    "expect": "NEEDS_MORE_EVIDENCE"
+   },
+   {
+    "name": "D2",
+    "title": "Read 20 pages (photos are consistent)",
+    "activity": "reading",
+    "level": "strict",
+    "images": [
+     {
+      "kind": "live",
+      "commons": "woman reading open book"
+     },
+     {
+      "kind": "live",
+      "commons": "open book pages close up"
+     }
+    ],
+    "expect": "NOT_VERIFIED"
+   },
+   {
+    "name": "E1",
+    "title": "Cold shower 3 min",
+    "level": "standard",
+    "images": [
+     {
+      "kind": "live",
+      "commons": "shower head running water"
+     }
+    ],
+    "expect": "NOT_REJECTED_AS_RUNNING"
+   }
+  ]
+ ]
+}

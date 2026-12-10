@@ -1,0 +1,91 @@
+{
+  "_comment": "Edge Function deployment manifest. verify_jwt is taken from production (7 Dec 2026). Functions called by Stripe, RevenueCat, cron or with the internal secret must NOT verify a user JWT; user-facing functions must. Shims import supabase/functions/<name>/index.ts from GitHub at a pinned commit.",
+  "functions": {
+    "verify-proof": {
+      "verify_jwt": true,
+      "auth": "user",
+      "needs": [
+        "migration:evidence_similarity"
+      ]
+    },
+    "start-proof": {
+      "verify_jwt": true,
+      "auth": "user"
+    },
+    "appeal-proof": {
+      "verify_jwt": true,
+      "auth": "user"
+    },
+    "privacy": {
+      "verify_jwt": true,
+      "auth": "user",
+      "needs": [
+        "migration:launch_readiness"
+      ]
+    },
+    "delete-account": {
+      "verify_jwt": true,
+      "auth": "user"
+    },
+    "challenge-generate": {
+      "verify_jwt": true,
+      "auth": "user"
+    },
+    "coach": {
+      "verify_jwt": true,
+      "auth": "user"
+    },
+    "refresh-entitlement": {
+      "verify_jwt": true,
+      "auth": "user",
+      "deployed_in_production": false
+    },
+    "billing": {
+      "verify_jwt": false,
+      "auth": "user-in-code"
+    },
+    "cron-tick": {
+      "verify_jwt": false,
+      "auth": "internal"
+    },
+    "ai-health": {
+      "verify_jwt": false,
+      "auth": "internal"
+    },
+    "ai-selftest": {
+      "verify_jwt": false,
+      "auth": "internal"
+    },
+    "app-selftest": {
+      "verify_jwt": false,
+      "auth": "internal"
+    },
+    "auth-selftest": {
+      "verify_jwt": false,
+      "auth": "internal"
+    },
+    "billing-selftest": {
+      "verify_jwt": false,
+      "auth": "internal"
+    },
+    "stripe-env-check": {
+      "verify_jwt": false,
+      "auth": "internal"
+    },
+    "stripe-webhook": {
+      "verify_jwt": false,
+      "auth": "stripe-signature"
+    },
+    "revenuecat-webhook": {
+      "verify_jwt": false,
+      "auth": "revenuecat-header",
+      "deployed_in_production": false
+    },
+    "proof-selftest": {
+      "verify_jwt": false,
+      "auth": "internal",
+      "deployed_in_production": false,
+      "staging_only": true
+    }
+  }
+}

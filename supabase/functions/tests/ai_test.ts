@@ -127,11 +127,17 @@ async function codeOf(body: unknown): Promise<string> {
 
 Deno.test("schema validator: types, enums, ranges, required and unknown keys", () => {
   assertEquals(validateSchema(ANALYSIS_SCHEMA, {}), "$.status is missing");
-  const ok = { status: "VERIFIED", confidence: 0.9, summary: "s", evidence: [], requirements: [], consistency: "c", explanation: "e", next_action: "" };
+  const ok = { status: "VERIFIED", confidence: 0.9, summary: "s", evidence: [], requirements: [], consistency: "c",
+    consistency_check: { verdict: "single_photo", differences: [] }, reject_reason: "none", explanation: "e", next_action: "" };
   assertEquals(validateSchema(ANALYSIS_SCHEMA, ok), null);
   assert(validateSchema(ANALYSIS_SCHEMA, { ...ok, status: "MAYBE" })?.includes("not one of"));
   assert(validateSchema(ANALYSIS_SCHEMA, { ...ok, confidence: 1.4 })?.includes("above"));
-  assert(validateSchema(ANALYSIS_SCHEMA, { ...ok, evidence: [{ image: 1.5, shows: "", relevant: true, concerns: "" }] })?.includes("integer"));
+  assert(validateSchema(ANALYSIS_SCHEMA, { ...ok, evidence: [{ image: 1.5, shows: "", relation: "shows_activity", concerns: "" }] })?.includes("integer"));
+  // Fix 1/2 contract: per-image relation, structured consistency and a rejection reason are required and closed.
+  assert(validateSchema(ANALYSIS_SCHEMA, { ...ok, evidence: [{ image: 1, shows: "", relation: "maybe", concerns: "" }] })?.includes("not one of"));
+  assert(validateSchema(ANALYSIS_SCHEMA, { ...ok, consistency_check: { verdict: "consistent", differences: ["face"] } })?.includes("not one of"));
+  const { reject_reason: _r, ...noReason } = ok;
+  assertEquals(validateSchema(ANALYSIS_SCHEMA, noReason), "$.reject_reason is missing");
 });
 
 // ---------- activities and requirements ----------
@@ -150,6 +156,25 @@ Deno.test("activity detection in English and Romanian, with category fallback an
   assertEquals(detectActivity("Breadth of focus"), "general"); // "read" inside a word does not count
   assertEquals(detectActivity("Something", "fitness"), "gym");
   assertEquals(activityOf({ activity: "reading", title: "Gym" }), "reading");
+});
+
+Deno.test("activity detection: the title decides; proof hints and short stems can't mislead it", () => {
+  // A cold shower whose hint mentions "the running shower" is not a run (it asked for running evidence before).
+  assertEquals(detectActivity("Cold shower — 3 min", "health", "Me under the running shower, timer visible on my phone."), "general");
+  assertEquals(detectActivity("Meditation", null, "Timer running in the app"), "general");
+  assertEquals(detectActivity("Deep work — 2 hours", "productivity", "Desk with the focus timer readable on screen."), "general");
+  assertEquals(detectActivity("Daily", null, "Ready by 6 with my kit"), "general");
+  // "sala" (gym, Romanian) must not catch "salad".
+  assertEquals(detectActivity("Salad for lunch"), "eating");
+  assertEquals(detectActivity("Daily", null, "Eating a healthy salad"), "eating");
+  assertEquals(detectActivity("Sala de forță"), "gym");
+  // The title wins over the hint; the hint still helps when the title is generic.
+  assertEquals(detectActivity("Morning run — 5 km", "fitness", "Outdoor track or road, with my watch showing the distance."), "running");
+  assertEquals(detectActivity("Daily habit", null, "Me running on the track"), "running");
+  assertEquals(detectActivity("Daily habit", null, "Photo of the book I read"), "reading");
+  assertEquals(detectActivity("Zilnic", null, "Fotografie cu cartea deschisă"), "reading");
+  for (const t of ["Running", "Runs 3x", "Jogging"]) assertEquals(detectActivity(t), "running");
+  assertEquals(detectActivity("Waking up at 6"), "wake_up");
 });
 
 Deno.test("requirements per level: Standard one live photo; Strict two live + optional screenshot; Elite screenshot required", () => {
@@ -171,8 +196,9 @@ const baseInput = (over: Partial<EngineInput> = {}): EngineInput => ({
 });
 const answer = (over: Record<string, unknown> = {}) => ({
   status: "VERIFIED", confidence: 0.92, summary: "Gym session.", consistency: "Same gym.", explanation: "You are training at a gym.", next_action: "",
-  evidence: [{ image: 1, shows: "person squatting", relevant: true, concerns: "" }, { image: 2, shows: "racks", relevant: true, concerns: "" }],
+  evidence: [{ image: 1, shows: "person squatting", relation: "shows_activity", concerns: "" }, { image: 2, shows: "racks", relation: "related_incomplete", concerns: "" }],
   requirements: [{ id: "training", satisfied: true, image: 1, note: "" }, { id: "environment", satisfied: true, image: 2, note: "" }, { id: "tracker", satisfied: false, image: 0, note: "" }],
+  consistency_check: { verdict: "consistent", differences: [] }, reject_reason: "none",
   ...over,
 });
 
@@ -211,7 +237,7 @@ Deno.test("engine: a requirement can't be met by a missing image or an image of 
 
 Deno.test("engine: one photo can't satisfy two requirements (seen live with Gemini on a strict 1-photo submission)", () => {
   const a = finalizeAnalysis(answer({
-    evidence: [{ image: 1, shows: "overhead press in a gym", relevant: true, concerns: "" }],
+    evidence: [{ image: 1, shows: "overhead press in a gym", relation: "shows_activity", concerns: "" }],
     requirements: [{ id: "training", satisfied: true, image: 1, note: "" }, { id: "environment", satisfied: true, image: 1, note: "gym visible" }, { id: "tracker", satisfied: false, image: 0, note: "" }],
   }), baseInput({ images: [{ kind: "live", base64: "AAAA" }] }), requirementsFor("gym", "strict"));
   assertEquals(a.status, "NEEDS_MORE_EVIDENCE");
@@ -221,7 +247,11 @@ Deno.test("engine: one photo can't satisfy two requirements (seen live with Gemi
 
 Deno.test("engine: uncertainty never penalizes — low-confidence REJECTED or VERIFIED become NEEDS_MORE_EVIDENCE", () => {
   assertEquals(finalizeAnalysis(answer({ status: "REJECTED", confidence: 0.6 }), baseInput(), requirementsFor("gym", "strict")).status, "NEEDS_MORE_EVIDENCE");
-  assertEquals(finalizeAnalysis(answer({ status: "REJECTED", confidence: 0.95 }), baseInput(), requirementsFor("gym", "strict")).status, "REJECTED");
+  // A confident rejection stands only when every image is unrelated and a reason is given (fix 2).
+  const unrelated = { evidence: [{ image: 1, shows: "a parked car", relation: "unrelated", concerns: "" }, { image: 2, shows: "a street", relation: "unrelated", concerns: "" }],
+    requirements: [], reject_reason: "unrelated" };
+  assertEquals(finalizeAnalysis(answer({ status: "REJECTED", confidence: 0.95, ...unrelated }), baseInput(), requirementsFor("gym", "strict")).status, "REJECTED");
+  assertEquals(finalizeAnalysis(answer({ status: "REJECTED", confidence: 0.95 }), baseInput(), requirementsFor("gym", "strict")).status, "NEEDS_MORE_EVIDENCE");
   assertEquals(finalizeAnalysis(answer({ confidence: 0.7 }), baseInput(), requirementsFor("gym", "strict")).status, "NEEDS_MORE_EVIDENCE");
   assertEquals(finalizeAnalysis(answer({ confidence: 0.78 }), baseInput({ level: "elite" }), requirementsFor("gym", "elite")).status, "NEEDS_MORE_EVIDENCE");
 });
@@ -256,4 +286,90 @@ Deno.test("privacy: an evidence request carries only the commitment, times, rule
   assert(!/[\w.+-]+@[\w-]+\.[\w.]+/.test(text));
   assert(!/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(text));
   assert(!/display.?name|username|user_id/i.test(text));
+});
+
+Deno.test("fallback model: used only for the last attempt, only after transient failures of the main model", async () => {
+  const seen: string[] = [];
+  const overloaded: typeof fetch = (url) => {
+    const m = /models\/([^:]+):/.exec(String(url))![1];
+    seen.push(m);
+    return m === "gemini-backup" ? respond(200, gem("ok")) : respond(503, { error: { status: "UNAVAILABLE", message: "The model is overloaded." } });
+  };
+  const fb: LlmConfig = { ...cfg, fallbackModel: "gemini-backup" };
+  const r = await llmCall({ feature: "coach", system: "s", parts: [{ text: "x" }] }, { config: fb, fetchImpl: overloaded, sleep: noSleep });
+  assertEquals([r.text, r.model, r.attempts], ["ok", "gemini-backup", 3]);
+  assertEquals(seen, ["gemini-test", "gemini-test", "gemini-backup"]);
+
+  // A quota (billing) error is not transient: no fallback, fail fast.
+  const models: string[] = [];
+  const quota: typeof fetch = (url) => { models.push(String(url)); return respond(429, { error: { message: "billing", details: [{ "@type": "x.QuotaFailure", violations: [{ quotaId: "PerDay" }] }] } }); };
+  await assertRejects(() => llmCall({ feature: "coach", system: "s", parts: [{ text: "x" }] }, { config: fb, fetchImpl: quota, sleep: noSleep }), LlmError);
+  assertEquals(models.length, 1);
+
+  // Without a fallback configured, behaviour is unchanged.
+  assertEquals(llmConfig("coach", (k) => ({ GEMINI_API_KEY: "k" } as Record<string, string>)[k]).fallbackModel, undefined);
+  assertEquals(llmConfig("coach", (k) => ({ GEMINI_API_KEY: "k", GEMINI_FALLBACK_MODEL: "gemini-backup" } as Record<string, string>)[k]).fallbackModel, "gemini-backup");
+});
+
+Deno.test("retry back-off between model requests is jittered and bounded (no thundering herd, no long stalls)", async () => {
+  const waits: number[] = [];
+  const busy = { error: { status: "UNAVAILABLE", message: "overloaded" } };
+  const r = await llmCall({ feature: "verify", system: "s", parts: [{ text: "x" }] }, {
+    config: cfg, fetchImpl: () => respond(503, busy), sleep: (ms) => { waits.push(ms); return Promise.resolve(); },
+  }).catch((e) => e as LlmError);
+  assertEquals((r as LlmError).code, "server");
+  assertEquals(waits.length, 2); // 3 requests, 2 waits, then it stops: never an endless loop
+  if (!(waits[0] >= 500 && waits[0] <= 1000 && waits[1] >= 1500 && waits[1] <= 3000)) throw new Error(`waits ${waits}`);
+});
+
+Deno.test("fallback model: never an extra call — it replaces the last attempt, at most maxAttempts requests", async () => {
+  const fb: LlmConfig = { ...cfg, fallbackModel: "gemini-backup" };
+  const req = { feature: "verify" as const, system: "s", parts: [{ text: "x" }] };
+  const run = async (answer: (model: string, n: number) => [number, unknown], maxAttempts?: number) => {
+    const seen: string[] = [];
+    const f: typeof fetch = (url) => {
+      const m = /models\/([^:]+):/.exec(String(url))![1];
+      seen.push(m);
+      const [st, body] = answer(m, seen.length);
+      return respond(st, body);
+    };
+    const r = await llmCall(req, { config: fb, fetchImpl: f, sleep: noSleep, ...(maxAttempts ? { maxAttempts } : {}) }).catch((e) => e as LlmError);
+    return { r, seen };
+  };
+  const busy = { error: { status: "UNAVAILABLE", message: "overloaded" } };
+
+  // Main model recovers on the 2nd try: the fallback is never called.
+  const a = await run((_m, n) => (n === 1 ? [503, busy] : [200, gem("ok")]));
+  assertEquals(a.seen, ["gemini-test", "gemini-test"]);
+  assertEquals((a.r as { model: string }).model, "gemini-test");
+
+  // Main model answers at once: exactly one request.
+  assertEquals((await run(() => [200, gem("ok")])).seen, ["gemini-test"]);
+
+  // Both down: still exactly 3 requests (no 4th), and the error names the fallback that was tried last.
+  const b = await run(() => [503, busy]);
+  assertEquals(b.seen, ["gemini-test", "gemini-test", "gemini-backup"]);
+  assertEquals([(b.r as LlmError).code, (b.r as LlmError).model], ["server", "gemini-backup"]);
+
+  // A bad answer (invalid JSON for the schema) is not an outage: retries stay on the main model.
+  const calls2: string[] = [];
+  const bad = await llmCall({ ...req, schema: { type: "object", required: ["ok"], properties: { ok: { type: "boolean" } } } }, {
+    config: fb, sleep: noSleep, fetchImpl: (url) => { calls2.push(/models\/([^:]+):/.exec(String(url))![1]); return respond(200, gem("not json")); },
+  }).catch((e) => e as LlmError);
+  assertEquals([(bad as LlmError).code, calls2], ["invalid_output", ["gemini-test", "gemini-test", "gemini-test"]]);
+
+  // A wrong request (404/400) is not retried and never falls back: one request.
+  assertEquals((await run(() => [404, { error: { message: "not found" } }])).seen, ["gemini-test"]);
+
+  // Coach / challenges use 2 attempts: the fallback is the 2nd request, never a 3rd.
+  const c = await run((m) => (m === "gemini-backup" ? [200, gem("ok")] : [503, busy]), 2);
+  assertEquals(c.seen, ["gemini-test", "gemini-backup"]);
+});
+
+Deno.test("quota errors say when the key is on Google's free tier (owner check for paid billing)", () => {
+  const free = classifyGeminiError(429, { error: { status: "RESOURCE_EXHAUSTED", details: [{ "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+    violations: [{ quotaId: "GenerateRequestsPerDayPerProjectPerModel-FreeTier", quotaMetric: "generativelanguage.googleapis.com/generate_content_free_tier_requests" }] }] } });
+  assertEquals([free.code, /free_tier$/.test(free.message)], ["quota", true]);
+  const paid = classifyGeminiError(429, { error: { details: [{ "@type": "x.QuotaFailure", violations: [{ quotaId: "GenerateRequestsPerMinutePerProjectPerModel" }] }] } });
+  assertEquals([paid.code, /free_tier/.test(paid.message)], ["rate_limit", false]);
 });

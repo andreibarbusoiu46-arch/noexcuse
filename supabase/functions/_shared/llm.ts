@@ -1,3 +1,4 @@
+import { backoffMs } from "./rules.ts";
 // One server-side entry point for every AI call (proof verification, appeals, coach, challenge
 // generator). Gemini is the provider; the OpenAI adapter stays available but is used only when
 // selected explicitly (AI_PROVIDER=openai).
@@ -74,7 +75,14 @@ export class LlmError extends Error {
 
 // ---------- configuration ----------
 
-export interface LlmConfig { provider: Provider; model: string; apiKey: string }
+export interface LlmConfig {
+  provider: Provider; model: string; apiKey: string;
+  /**
+   * Optional (GEMINI_FALLBACK_MODEL): used only for the LAST attempt, and only after the main model failed with an
+   * outage, overload, rate limit or timeout. Never after a quota, auth or bad-request error.
+   */
+  fallbackModel?: string;
+}
 
 const DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite";
 
@@ -91,7 +99,8 @@ export function llmConfig(feature: Feature, env: (k: string) => string | undefin
   if (pick === "gemini") {
     if (!gemini) throw new LlmError("config", "GEMINI_API_KEY is not set", false, undefined, "gemini");
     const model = env(`GEMINI_MODEL_${feature.toUpperCase()}`) ?? env("GEMINI_MODEL") ?? DEFAULT_GEMINI_MODEL;
-    return { provider: "gemini", model, apiKey: gemini };
+    const fallback = env("GEMINI_FALLBACK_MODEL")?.trim();
+    return { provider: "gemini", model, apiKey: gemini, ...(fallback && fallback !== model ? { fallbackModel: fallback } : {}) };
   }
   if (pick === "openai") {
     if (!openai) throw new LlmError("config", "OPENAI_API_KEY is not set", false, undefined, "openai");
@@ -210,7 +219,9 @@ export function classifyGeminiError(status: number, body: unknown): { code: LlmE
     const ids = (quota?.violations ?? []).map((v) => `${v.quotaId ?? ""} ${v.quotaMetric ?? ""}`).join(" ");
     // Daily or billing quotas won't recover within this request; per-minute limits will.
     const daily = /PerDay|per_day|billing/i.test(ids) || (/billing|exceeded your current quota/i.test(e?.message ?? "") && !/PerMinute|per_minute/i.test(ids));
-    return daily ? { code: "quota", retryable: false, message: msg } : { code: "rate_limit", retryable: true, retryAfterMs: delay, message: msg };
+    // Google names free-tier quotas "...FreeTier...": a sign the key's project has no billing (owner check).
+    const tier = /FreeTier|free_tier/i.test(ids) ? " free_tier" : "";
+    return daily ? { code: "quota", retryable: false, message: msg + tier } : { code: "rate_limit", retryable: true, retryAfterMs: delay, message: msg + tier };
   }
   if (status === 401 || status === 403) return { code: "auth", retryable: false, message: msg };
   if (status === 400 && /API key/i.test(e?.message ?? "")) return { code: "auth", retryable: false, message: msg };
@@ -310,10 +321,15 @@ export async function llmCall(req: LlmRequest, opts: CallOptions = {}): Promise<
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 40_000);
     let usage: Usage | undefined;
+    // The last attempt may switch to the fallback model, but only after a transient failure of the main one.
+    const prev: LlmError | null = last;
+    const useFallback: boolean = !!cfg.fallbackModel && maxAttempts > 1 && attempt === maxAttempts && prev !== null &&
+      ["server", "timeout", "rate_limit", "network"].includes(prev.code);
+    const model: string = useFallback ? cfg.fallbackModel! : cfg.model;
     try {
       let text: string;
       if (cfg.provider === "gemini") {
-        const res = await doFetch(`${GEMINI_BASE}/models/${encodeURIComponent(cfg.model)}:generateContent`, {
+        const res = await doFetch(`${GEMINI_BASE}/models/${encodeURIComponent(model)}:generateContent`, {
           method: "POST",
           headers: { "content-type": "application/json", "x-goog-api-key": cfg.apiKey },
           body: JSON.stringify(buildGeminiBody(req, dialect)),
@@ -328,7 +344,7 @@ export async function llmCall(req: LlmRequest, opts: CallOptions = {}): Promise<
             attempt--;
             continue;
           }
-          throw Object.assign(new LlmError(c.code, c.message, c.retryable, res.status, cfg.provider, cfg.model), { retryAfterMs: c.retryAfterMs });
+          throw Object.assign(new LlmError(c.code, c.message, c.retryable, res.status, cfg.provider, model), { retryAfterMs: c.retryAfterMs });
         }
         usage = geminiUsage(body);
         text = parseGeminiResponse(body);
@@ -336,17 +352,17 @@ export async function llmCall(req: LlmRequest, opts: CallOptions = {}): Promise<
         const res = await doFetch("https://api.openai.com/v1/responses", {
           method: "POST",
           headers: { "content-type": "application/json", authorization: `Bearer ${cfg.apiKey}` },
-          body: JSON.stringify(buildOpenAiBody(req, cfg.model)),
+          body: JSON.stringify(buildOpenAiBody(req, model)),
           signal: ctrl.signal,
         });
         const raw = await res.json().catch(() => null);
         if (!res.ok) {
           const code = (raw as { error?: { code?: string } } | null)?.error?.code;
-          if (res.status === 429 && (code === "insufficient_quota" || code === "credit_balance_exhausted")) throw new LlmError("quota", `openai http 429 ${code}`, false, 429, "openai", cfg.model);
-          if (res.status === 429) throw new LlmError("rate_limit", "openai http 429", true, 429, "openai", cfg.model);
-          if (res.status === 401 || res.status === 403) throw new LlmError("auth", `openai http ${res.status}`, false, res.status, "openai", cfg.model);
-          if (res.status >= 500) throw new LlmError("server", `openai http ${res.status}`, true, res.status, "openai", cfg.model);
-          throw new LlmError("bad_request", `openai http ${res.status}`, false, res.status, "openai", cfg.model);
+          if (res.status === 429 && (code === "insufficient_quota" || code === "credit_balance_exhausted")) throw new LlmError("quota", `openai http 429 ${code}`, false, 429, "openai", model);
+          if (res.status === 429) throw new LlmError("rate_limit", "openai http 429", true, 429, "openai", model);
+          if (res.status === 401 || res.status === 403) throw new LlmError("auth", `openai http ${res.status}`, false, res.status, "openai", model);
+          if (res.status >= 500) throw new LlmError("server", `openai http ${res.status}`, true, res.status, "openai", model);
+          throw new LlmError("bad_request", `openai http ${res.status}`, false, res.status, "openai", model);
         }
         const o = parseOpenAi(raw);
         usage = o.usage;
@@ -363,17 +379,17 @@ export async function llmCall(req: LlmRequest, opts: CallOptions = {}): Promise<
         const problem = validateSchema(req.schema, json);
         if (problem) throw new LlmError("invalid_output", `schema: ${problem}`, true);
       }
-      return { text, json, provider: cfg.provider, model: cfg.model, usage: usage ?? { input: null, output: null, thinking: null, total: null }, latencyMs: Date.now() - started, attempts: attempt };
+      return { text, json, provider: cfg.provider, model: model, usage: usage ?? { input: null, output: null, thinking: null, total: null }, latencyMs: Date.now() - started, attempts: attempt };
     } catch (e) {
       const err = e instanceof LlmError
         ? e
         : ctrl.signal.aborted
         ? new LlmError("timeout", "request timed out", true)
         : new LlmError("network", e instanceof Error ? e.message.slice(0, 120) : "network error", true);
-      last = new LlmError(err.code, err.message, err.retryable, err.status, cfg.provider, cfg.model, usage ?? err.usage, attempt);
+      last = new LlmError(err.code, err.message, err.retryable, err.status, cfg.provider, model, usage ?? err.usage, attempt);
       if (!err.retryable || attempt >= maxAttempts) break;
       const hinted = (e as { retryAfterMs?: number }).retryAfterMs;
-      await sleep(Math.min(hinted ?? 1000 * 3 ** (attempt - 1), 8000));
+      await sleep(hinted != null ? Math.min(hinted, 8000) : backoffMs(attempt));
     } finally {
       clearTimeout(timer);
     }
@@ -407,7 +423,8 @@ export async function recordUsage(
     feature: row.feature,
     provider,
     model,
-    status: r ? "ok" : e?.code ?? "error",
+    // "quota_free_tier": a quota hit on Google's free tier (the key's project has no billing).
+    status: r ? "ok" : e ? (e.code === "quota" && / free_tier$/.test(e.message) ? "quota_free_tier" : e.code) : "error",
     http_status: e?.status ?? null,
     input_tokens: u?.input ?? null,
     output_tokens: u?.output ?? null,

@@ -3,10 +3,11 @@
 //   asks the AI, applies the score.
 // Response: { verified, critique, outcome, points_delta, streak, total_points, proof_id, requested_evidence, ... }
 import type { EngineImage as EvidenceImage } from "../_shared/engine.ts";
-import { checkDuplicates, hashEvidence } from "../_shared/evidence.ts";
+import { checkDuplicates, hashEvidence, signatureText } from "../_shared/evidence.ts";
 import { adminClient, fail, hasPremium, json, requireUser, withCors } from "../_shared/http.ts";
 import { checkCaptureSession, checkEvidence, classifyWindow, effectiveLevel, looksLikeJpegBase64 } from "../_shared/rules.ts";
 import { judgeAndApply } from "../_shared/verify.ts";
+import { rollbackSubmission } from "../_shared/proofRollback.ts";
 
 const MAX_IMAGE_CHARS = 6_000_000; // ≈ 4.5 MB JPEG each; the app sends ~0.3–0.8 MB
 const MAX_TOTAL_CHARS = 12_000_000;
@@ -78,28 +79,53 @@ Deno.serve(withCors(async (req) => {
   const dup = await checkDuplicates(db, user.id, target.id, hashed);
   if (!dup.ok) return fail(409, "duplicate_evidence", dup.message);
 
+  const usedAtClaim = receivedAt.toISOString();
   // Claim the session atomically (a second concurrent submit gets nothing back).
   const { data: claimed } = await db
-    .from("capture_sessions").update({ used_at: receivedAt.toISOString() })
+    .from("capture_sessions").update({ used_at: usedAtClaim })
     .eq("id", session.id).is("used_at", null).select("id");
   if (!claimed?.length) return fail(409, "capture_used", "This capture was already submitted.");
 
   const proofId = crypto.randomUUID();
+  const usedAt = usedAtClaim;
   const paths = hashed.map((_h, i) => `${user.id}/${target.id}/${proofId}${i === 0 ? "" : `-${i}`}.jpg`);
+  const uploaded: string[] = [];
+  let proofInserted = false;
+  // A failure from here until the AI is asked is technical, never the user's: undo everything and release the
+  // session, so the same photos can be submitted again (503 + retryable code; the app keeps the photos).
+  const undo = async (code: string, message: string) => {
+    const errs = await rollbackSubmission({
+      removeFiles: async (p) => (await db.storage.from("proofs").remove(p)).error?.message ?? null,
+      deleteProof: async (id) => (await db.from("proofs").delete().eq("id", id)).error?.message ?? null,
+      releaseSession: async (id, at) => (await db.from("capture_sessions").update({ used_at: null }).eq("id", id).eq("used_at", at)).error?.message ?? null,
+    }, { proofId, sessionId: session.id, usedAt, uploaded, proofInserted });
+    if (errs.length) console.error("verify-proof rollback", code, errs.join("; "));
+    return fail(503, code, message);
+  };
   for (let i = 0; i < hashed.length; i++) {
-    const up = await db.storage.from("proofs").upload(paths[i], hashed[i].bytes, { contentType: "image/jpeg", upsert: false });
-    if (up.error) return fail(500, "storage_error", "Could not store the evidence. Try again.");
+    // cacheControl "0": personal photos are never kept by the CDN, so a deleted photo can't still be served from
+    // a cached copy of an earlier download link (the default is one hour).
+    const up = await db.storage.from("proofs").upload(paths[i], hashed[i].bytes, { contentType: "image/jpeg", upsert: false, cacheControl: "0" });
+    if (up.error) return undo("storage_error", "Could not store the evidence. Nothing was counted — submit the same photos again.");
+    uploaded.push(paths[i]);
   }
 
   const { error: insErr } = await db.from("proofs").insert({
     id: proofId, user_id: user.id, target_id: target.id, capture_session_id: session.id,
-    storage_path: paths[0], received_at: receivedAt.toISOString(), level,
+    storage_path: paths[0], received_at: usedAt, level,
   });
-  if (insErr) return fail(500, "server_error", "Could not record the proof.");
-  const { error: itemsErr } = await db.from("proof_items").insert(hashed.map((h, i) => ({
+  if (insErr) return undo("storage_error", "Could not record the proof. Nothing was counted — submit the same photos again.");
+  proofInserted = true;
+  const { data: itemRows, error: itemsErr } = await db.from("proof_items").insert(hashed.map((h, i) => ({
     proof_id: proofId, user_id: user.id, kind: h.kind, position: i, storage_path: paths[i], sha256: h.sha256, dhash: h.dhash,
-  })));
-  if (itemsErr) return fail(500, "server_error", "Could not record the evidence.");
+  }))).select("id, position");
+  if (itemsErr) return undo("storage_error", "Could not record the evidence. Nothing was counted — submit the same photos again.");
+  // Similarity signatures for future duplicate checks. Not needed for this verdict, so a failure here
+  // never blocks the proof (it only means this evidence can't be matched later, except by exact bytes/dHash).
+  const sigRows = ((itemRows ?? []) as { id: string; position: number }[])
+    .map((r) => ({ proof_item_id: r.id, user_id: user.id, signature: signatureText(hashed[r.position]?.signature ?? null) }))
+    .filter((r) => r.signature !== null);
+  if (sigRows.length) await db.from("evidence_signatures").insert(sigRows);
 
   const { data: prof } = await db.from("profiles").select("language").eq("id", user.id).maybeSingle();
   const ro = prof?.language === "ro";
