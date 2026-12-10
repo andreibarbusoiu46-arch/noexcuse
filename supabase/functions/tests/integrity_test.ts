@@ -170,7 +170,18 @@ Deno.test("fix 2: Gemini timeout → PROVIDER_ERROR, outcome 'error', 0 points, 
   const { r, applied } = await runWithProvider(hang, 30);
   assertEquals([r.verdict, r.outcome, r.points_delta, applied.p_outcome, r.error_code], ["PROVIDER_ERROR", "error", 0, "error", "timeout"]);
   assert(r.critique.includes("nothing is deducted") && r.analysis === null);
-  assertEquals(applied.p_raw, { error: "timeout" });
+  assertEquals(applied.p_raw, { error: "timeout", retryable: true });
+});
+
+Deno.test("permanent configuration errors are recorded as not retryable; the photo is kept, no points, no penalty", async () => {
+  const respond = (status: number, body: unknown): typeof fetch => () => Promise.resolve(new Response(JSON.stringify(body), { status }));
+  for (const [status, msg] of [[404, "model not found"], [400, "API key not valid"]] as const) {
+    let n = 0;
+    const counted: typeof fetch = (u, i) => { n++; return respond(status, { error: { code: status, message: msg } })(u, i); };
+    const { r, applied, calls } = await runWithProvider(counted);
+    assertEquals([r.outcome, r.points_delta, applied.p_outcome, (applied.p_raw as { retryable: boolean }).retryable], ["error", 0, "error", false]);
+    assertEquals(n, 1); // a permanent error is not retried inside the attempt: one request, no extra cost
+  }
 });
 
 Deno.test("fix 2: provider errors (503 outage, 429 quota, blocked, malformed answer) → PROVIDER_ERROR, never a penalty", async () => {

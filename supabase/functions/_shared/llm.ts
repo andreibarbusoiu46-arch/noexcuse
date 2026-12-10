@@ -1,3 +1,4 @@
+import { backoffMs } from "./rules.ts";
 // One server-side entry point for every AI call (proof verification, appeals, coach, challenge
 // generator). Gemini is the provider; the OpenAI adapter stays available but is used only when
 // selected explicitly (AI_PROVIDER=openai).
@@ -388,7 +389,7 @@ export async function llmCall(req: LlmRequest, opts: CallOptions = {}): Promise<
       last = new LlmError(err.code, err.message, err.retryable, err.status, cfg.provider, model, usage ?? err.usage, attempt);
       if (!err.retryable || attempt >= maxAttempts) break;
       const hinted = (e as { retryAfterMs?: number }).retryAfterMs;
-      await sleep(Math.min(hinted ?? 1000 * 3 ** (attempt - 1), 8000));
+      await sleep(hinted != null ? Math.min(hinted, 8000) : backoffMs(attempt));
     } finally {
       clearTimeout(timer);
     }

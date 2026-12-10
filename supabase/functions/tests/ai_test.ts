@@ -311,6 +311,17 @@ Deno.test("fallback model: used only for the last attempt, only after transient 
   assertEquals(llmConfig("coach", (k) => ({ GEMINI_API_KEY: "k", GEMINI_FALLBACK_MODEL: "gemini-backup" } as Record<string, string>)[k]).fallbackModel, "gemini-backup");
 });
 
+Deno.test("retry back-off between model requests is jittered and bounded (no thundering herd, no long stalls)", async () => {
+  const waits: number[] = [];
+  const busy = { error: { status: "UNAVAILABLE", message: "overloaded" } };
+  const r = await llmCall({ feature: "verify", system: "s", parts: [{ text: "x" }] }, {
+    config: cfg, fetchImpl: () => respond(503, busy), sleep: (ms) => { waits.push(ms); return Promise.resolve(); },
+  }).catch((e) => e as LlmError);
+  assertEquals((r as LlmError).code, "server");
+  assertEquals(waits.length, 2); // 3 requests, 2 waits, then it stops: never an endless loop
+  if (!(waits[0] >= 500 && waits[0] <= 1000 && waits[1] >= 1500 && waits[1] <= 3000)) throw new Error(`waits ${waits}`);
+});
+
 Deno.test("fallback model: never an extra call — it replaces the last attempt, at most maxAttempts requests", async () => {
   const fb: LlmConfig = { ...cfg, fallbackModel: "gemini-backup" };
   const req = { feature: "verify" as const, system: "s", parts: [{ text: "x" }] };

@@ -5,13 +5,37 @@ export const WINDOW_MINUTES = 15;
 export const CAPTURE_MAX_AGE_SECONDS = 180;
 /** Below this AI confidence a verified/rejected call becomes "insufficient" (retake, no score). */
 export const MIN_CONFIDENCE = 0.6;
-export const MAX_VERIFY_ATTEMPTS = 5;
+/**
+ * Verification attempts per proof (the live one + cron retries). Each attempt makes at most 3 model requests;
+ * requests that fail with 429/5xx are not billed by the provider. After the last attempt (or 24 h) the
+ * target is excused: no points either way.
+ */
+export const MAX_VERIFY_ATTEMPTS = 8;
 /**
  * Retries (cron-tick): a proof in processing/error is retried only when its last attempt (judged_at, or
  * created_at before any attempt) is older than this — longer than a live verification can run
  * (3 attempts × 45 s + back-off ≈ 140 s, inside the Edge Function limit of 150 s).
  */
 export const RETRY_IDLE_MS = 4 * 60_000;
+/** Longest wait between two cron retries of the same proof. */
+export const RETRY_MAX_IDLE_MS = 60 * 60_000;
+/**
+ * Wait after attempt number `attempts` before the next retry: 4, 8, 16, 32, 60, 60, 60 min (≈ 4 h in all),
+ * so a provider outage of a few hours still ends in a real verdict instead of an excuse.
+ */
+export function retryIdleMs(attempts: number): number {
+  const n = Math.max(1, Math.floor(attempts));
+  return Math.min(RETRY_IDLE_MS * 2 ** (n - 1), RETRY_MAX_IDLE_MS);
+}
+/** Is a proof whose last attempt (judged_at, else created_at) was at `lastIso` due for its next retry? */
+export function retryDue(attempts: number, lastIso: string, now: Date): boolean {
+  return now.getTime() - new Date(lastIso).getTime() >= retryIdleMs(attempts);
+}
+/** Back-off between model requests inside one attempt: exponential, capped, with jitter (50–100 %). */
+export function backoffMs(attempt: number, random: () => number = Math.random): number {
+  const base = Math.min(1000 * 3 ** Math.max(0, attempt - 1), 8000);
+  return Math.round(base * (0.5 + 0.5 * random()));
+}
 /** Each retry can take minutes; a tick handles a few and the next tick continues. */
 export const RETRIES_PER_TICK = 3;
 /**

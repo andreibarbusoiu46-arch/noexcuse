@@ -18,3 +18,36 @@ Deno.test("retries: the stale filter uses the last attempt, or creation time bef
   // Anything that isn't a plain ISO timestamp is refused rather than spliced into the filter.
   nodeAssert.throws(() => staleFilter("2026-12-07,id.eq.1"));
 });
+
+import { backoffMs, MAX_VERIFY_ATTEMPTS, RETRY_MAX_IDLE_MS, retryDue, retryIdleMs } from "../_shared/rules.ts";
+
+Deno.test("retries back off: 4, 8, 16, 32, 60, 60, 60 min — about 4 h, far inside the 24 h excuse limit", () => {
+  const waits = Array.from({ length: MAX_VERIFY_ATTEMPTS - 1 }, (_, i) => retryIdleMs(i + 1) / 60_000);
+  nodeAssert.deepEqual(waits, [4, 8, 16, 32, 60, 60, 60]);
+  const total = waits.reduce((a, b) => a + b, 0);
+  nodeAssert.ok(total >= 3 * 60 && total < 24 * 60, `${total} min`);
+  nodeAssert.equal(retryIdleMs(50), RETRY_MAX_IDLE_MS); // never unbounded
+  nodeAssert.equal(retryIdleMs(0), RETRY_IDLE_MS); // a proof with no recorded attempt waits the base time
+  // The shortest wait is still longer than a live verification can run, so a retry never overlaps it.
+  nodeAssert.ok(retryIdleMs(1) > 3 * 45_000 + 8_000 + 30_000);
+});
+
+Deno.test("retries back off: a proof is due only after its own wait", () => {
+  const last = "2026-12-10T10:00:00.000Z";
+  const at = (min: number) => new Date(Date.parse(last) + min * 60_000);
+  nodeAssert.equal(retryDue(1, last, at(3.9)), false);
+  nodeAssert.equal(retryDue(1, last, at(4)), true);
+  nodeAssert.equal(retryDue(3, last, at(15)), false); // after the 3rd attempt: 16 min
+  nodeAssert.equal(retryDue(3, last, at(16)), true);
+  nodeAssert.equal(retryDue(7, last, at(59)), false);
+  nodeAssert.equal(retryDue(7, last, at(60)), true);
+});
+
+Deno.test("back-off inside one attempt: exponential, capped at 8 s, with 50–100 % jitter", () => {
+  nodeAssert.deepEqual([1, 2, 3, 4].map((a) => backoffMs(a, () => 1)), [1000, 3000, 8000, 8000]);
+  nodeAssert.deepEqual([1, 2, 3].map((a) => backoffMs(a, () => 0)), [500, 1500, 4000]);
+  for (let i = 0; i < 200; i++) {
+    const d = backoffMs(2);
+    nodeAssert.ok(d >= 1500 && d <= 3000, String(d));
+  }
+});

@@ -94,7 +94,8 @@ export async function judgeAndApply(db: SupabaseClient, proofId: string, images:
     critique = unavailableText(errorCode, ro);
     // Only codes and status — never the evidence or the model's text.
     // Stored on the user's own (readable) proof row: the error class only. Details stay in ai_usage.
-    raw = { error: errorCode };
+    // retryable: a temporary provider failure (429/5xx/timeout/network); false = configuration (key, model, request).
+    raw = { error: errorCode, retryable: e instanceof LlmError ? e.retryable : true };
   }
 
   const before = outcome === "verified" ? await myRank(db, p.user_id) : null;
