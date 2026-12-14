@@ -51,3 +51,29 @@ Deno.test("back-off inside one attempt: exponential, capped at 8 s, with 50–10
     nodeAssert.ok(d >= 1500 && d <= 3000, String(d));
   }
 });
+
+import { APPEAL_IN_FLIGHT_MS, appealClaimFilter, appealDue, APPEALS_PER_TICK } from "../_shared/rules.ts";
+
+Deno.test("appeals: first try one minute after filing, then the proof back-off (no retry every tick)", () => {
+  const created = "2026-12-14T10:00:00.000Z";
+  const at = (min: number) => new Date(Date.parse(created) + min * 60_000);
+  nodeAssert.equal(appealDue(0, null, created, at(0.5)), false);
+  nodeAssert.equal(appealDue(0, null, created, at(1)), true);
+  // attempt 1 failed at minute 1 → next no earlier than minute 1 + 4
+  const failedAt = at(1).toISOString();
+  nodeAssert.equal(appealDue(1, failedAt, created, at(4.9)), false);
+  nodeAssert.equal(appealDue(1, failedAt, created, at(5)), true);
+  nodeAssert.equal(appealDue(2, failedAt, created, at(8.9)), false);
+  nodeAssert.equal(appealDue(2, failedAt, created, at(9)), true);
+  // no `at` (rows written before this change): falls back to created_at, never throws
+  nodeAssert.equal(appealDue(1, undefined, created, at(5)), true);
+  nodeAssert.equal(APPEALS_PER_TICK, 5);
+});
+
+Deno.test("appeals: claim filter skips a review that is still in flight, rejects non-ISO input", () => {
+  const iso = new Date(Date.parse("2026-12-14T10:10:00.000Z") - APPEAL_IN_FLIGHT_MS).toISOString();
+  nodeAssert.equal(appealClaimFilter(iso), `ai_raw.is.null,ai_raw->>at.is.null,ai_raw->>at.lt."2026-12-14T10:06:00.000Z"`);
+  nodeAssert.throws(() => appealClaimFilter("2026-12-14,id.eq.1"));
+  // the in-flight window covers the longest live review: 3 model calls × 60 s + back-off ≤ 8 s each
+  nodeAssert.ok(APPEAL_IN_FLIGHT_MS >= 3 * 60_000 + 2 * 8_000);
+});

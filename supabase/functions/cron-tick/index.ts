@@ -13,7 +13,7 @@ import { runAppealReview } from "../_shared/appeal.ts";
 import { loadEvidence, storedNotes } from "../_shared/evidence.ts";
 import { adminClient, fail, json } from "../_shared/http.ts";
 import { ACHIEVEMENT_RO, copy, type Lang, notifyOnce } from "../_shared/push.ts";
-import { formatLocalTime, MAX_VERIFY_ATTEMPTS, RETRIES_PER_TICK, RETRY_IDLE_MS, retryDue, retryIdleMs, staleFilter, windowBounds } from "../_shared/rules.ts";
+import { appealDue, APPEALS_PER_TICK, formatLocalTime, MAX_VERIFY_ATTEMPTS, RETRIES_PER_TICK, RETRY_IDLE_MS, retryDue, retryIdleMs, staleFilter, windowBounds } from "../_shared/rules.ts";
 import { safeEqual } from "../_shared/revenuecat.ts";
 import { judgeAndApply } from "../_shared/verify.ts";
 
@@ -111,9 +111,15 @@ Deno.serve(async (req) => {
   }
 
   // 5
-  const { data: appeals } = await db.from("appeals").select("id").eq("status", "pending")
-    .lt("created_at", new Date(now.getTime() - 60_000).toISOString()).order("created_at").limit(5);
+  // Pending appeals back off like proofs (appealDue); runAppealReview claims each one, so a review still running
+  // live or in another tick is skipped instead of being sent to the AI a second time.
+  const { data: appeals } = await db.from("appeals").select("id, attempts, ai_raw, created_at").eq("status", "pending")
+    .lt("created_at", new Date(now.getTime() - 60_000).toISOString()).order("created_at").limit(50);
+  let reviews = 0;
   for (const a of appeals ?? []) {
+    if (reviews >= APPEALS_PER_TICK) break;
+    if (!appealDue(a.attempts, a.ai_raw?.at, a.created_at, now)) continue;
+    reviews++;
     const r = await runAppealReview(db, a.id).catch(() => null);
     if (r && r.status !== "pending") report.appeals++;
   }
