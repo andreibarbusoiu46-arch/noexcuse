@@ -91,6 +91,7 @@ jobs:
           sleep 1
           node e2e/journeys.cjs http://localhost:8095 /tmp/nx-e2e
           node e2e/sweep.cjs http://localhost:8095 /tmp/nx-e2e ci
+          node e2e/devices.cjs http://localhost:8095 /tmp/nx-e2e/devices
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

@@ -5,7 +5,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as WebBrowser from 'expo-web-browser';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, Image, Linking, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Image, Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Badge } from '@/components/Badge';
 import { Button, IconButton } from '@/components/Button';
@@ -208,8 +208,16 @@ function Capture({ target, tz, onShot, step }: { target: Target | null; tz?: str
   const [facing, setFacing] = useState<CameraType>('back');
   const [flash, setFlash] = useState<FlashMode>('off');
   const [busy, setBusy] = useState(false);
+  // Asked at least once and still refused. Browsers report canAskAgain=true even when the site is blocked, and
+  // have no Settings to open, so without this the "Allow camera" button silently did nothing on a second tap.
+  const [refused, setRefused] = useState(false);
   const now = useNow(1000);
   const closes = target ? windowOf(target.due_at).closesAt : null;
+
+  async function ask() {
+    const r = await requestPermission().catch(() => null);
+    if (!r?.granted) { setRefused(true); haptics.error(); }
+  }
 
   async function shoot() {
     if (!cam.current || !ready || busy) return;
@@ -231,15 +239,24 @@ function Capture({ target, tz, onShot, step }: { target: Target | null; tz?: str
     return (
       <Screen glow="violet" scroll={false} contentStyle={{ justifyContent: 'center' }}
         footer={<>
-          {permission.canAskAgain
-            ? <Button label={t.proof.allowCamera} icon="Camera" onPress={requestPermission} />
-            : <Button label={t.proof.openSettings} icon="Settings" onPress={() => Linking.openSettings()} />}
+          {Platform.OS === 'web'
+            ? (refused
+              ? <Button label={t.proof.reloadAfterAllow} icon="Retry" onPress={() => { if (typeof window !== 'undefined') window.location.reload(); }} />
+              : <Button label={t.proof.allowCamera} icon="Camera" onPress={ask} />)
+            : permission.canAskAgain && !refused
+              ? <Button label={t.proof.allowCamera} icon="Camera" onPress={ask} />
+              : <Button label={t.proof.openSettings} icon="Settings" onPress={() => Linking.openSettings()} />}
           <Button kind="ghost" label={t.common.notNow} onPress={() => goBack()} />
         </>}>
         <View style={{ gap: 12, alignItems: 'center' }}>
           <Icon name="Camera" size={40} tint={color.accent.glow} />
           <T variant="h2" align="center">{t.proof.cameraTitle}</T>
           <T tone="secondary" align="center">{t.proof.cameraBody}</T>
+          {refused ? (
+            <T tone="secondary" align="center" testID="camera-refused" accessibilityRole="alert">
+              {Platform.OS === 'web' ? t.proof.cameraBlockedWeb : t.proof.cameraBlockedApp}
+            </T>
+          ) : null}
         </View>
       </Screen>
     );
