@@ -34,11 +34,12 @@ export function retryIdleMs(attempts: number): number {
  */
 export const APPEAL_IN_FLIGHT_MS = 4 * 60_000;
 export const APPEALS_PER_TICK = 5;
-/** PostgREST filter: the appeal is not being reviewed right now (never claimed, or claimed before `iso`). */
-export const appealClaimFilter = (iso: string) => {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(iso)) throw new Error(`appealClaimFilter: not an ISO UTC timestamp: ${iso}`);
-  return `ai_raw.is.null,ai_raw->>at.is.null,ai_raw->>at.lt."${iso}"`;
-};
+/** May a review start now? Free when never claimed, or when the last claim/try (`lastAtIso`) is older than the in-flight window. */
+export function appealClaimable(lastAtIso: string | null | undefined, claimed: boolean | undefined, nowMs: number): boolean {
+  if (!lastAtIso || !claimed) return true; // never claimed, or the last mark is a finished (failed) try
+  const at = Date.parse(lastAtIso);
+  return Number.isNaN(at) || nowMs - at >= APPEAL_IN_FLIGHT_MS;
+}
 /** Is a pending appeal due for a (re)try? First try one minute after filing, then the proof back-off schedule. */
 export function appealDue(attempts: number, lastAtIso: string | null | undefined, createdIso: string, now: Date): boolean {
   if (!attempts || attempts < 1) return now.getTime() - new Date(createdIso).getTime() >= 60_000;

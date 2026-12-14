@@ -5,7 +5,7 @@ import { analyzeEvidence } from "./engine.ts";
 import { loadEvidence, storedNotes } from "./evidence.ts";
 import { LlmError, recordUsage } from "./llm.ts";
 import { copy, notifyOnce } from "./push.ts";
-import { APPEAL_IN_FLIGHT_MS, APPEAL_MIN_CONFIDENCE, appealClaimFilter, formatLocalTime, isLevel, type Level } from "./rules.ts";
+import { APPEAL_MIN_CONFIDENCE, appealClaimable, formatLocalTime, isLevel, type Level } from "./rules.ts";
 
 export interface AppealResult {
   appeal_id: string;
@@ -24,14 +24,16 @@ export async function runAppealReview(db: SupabaseClient, appealId: string, noti
   // deno-lint-ignore no-explicit-any
   const a = data as any;
   if (a.status !== "pending") return { appeal_id: a.id, status: a.status, critique: null, points_delta: 0 };
-  // Claim the review atomically: the live request and every cron tick go through here, so only one of them
-  // sends this appeal to the AI at a time (no duplicate requests, no double cost).
-  const claimedAt = new Date().toISOString();
-  const { data: claimed } = await db.from("appeals")
-    .update({ ai_raw: { ...(a.ai_raw ?? {}), at: claimedAt, claimed: true } })
-    .eq("id", a.id).eq("status", "pending")
-    .or(appealClaimFilter(new Date(Date.now() - APPEAL_IN_FLIGHT_MS).toISOString()))
-    .select("id");
+  // Claim the review with a compare-and-set on ai_raw.at: the live request and every cron tick go through here, and
+  // only the caller whose update still sees the value it read wins, so one appeal is never sent to the AI twice at
+  // once (no duplicate requests, no double cost). A claim older than APPEAL_IN_FLIGHT_MS belongs to a dead run.
+  const prevAt: string | null = a.ai_raw?.at ?? null;
+  if (!appealClaimable(prevAt, a.ai_raw?.claimed, Date.now())) return { appeal_id: a.id, status: "pending", critique: null, points_delta: 0 };
+  let claim = db.from("appeals")
+    .update({ ai_raw: { ...(a.ai_raw ?? {}), at: new Date().toISOString(), claimed: true } })
+    .eq("id", a.id).eq("status", "pending");
+  claim = prevAt ? claim.eq("ai_raw->>at", prevAt) : claim.is("ai_raw->>at", null);
+  const { data: claimed } = await claim.select("id");
   if (!claimed?.length) return { appeal_id: a.id, status: "pending", critique: null, points_delta: 0 };
   const level: Level = isLevel(a.proof.level) ? a.proof.level : "standard";
   const tz: string = a.profile.timezone;
