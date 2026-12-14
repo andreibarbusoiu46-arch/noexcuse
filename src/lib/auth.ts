@@ -50,6 +50,9 @@ export function authError(e: { code?: string; message?: string; status?: number 
   if (code === 'over_email_send_rate_limit' || code === 'over_request_rate_limit' || e?.status === 429) return a.rate;
   if (code === 'otp_expired' || msg.includes('expired')) return a.expired;
   if (code === 'signup_disabled') return a.signupOff;
+  // SMTP refused or unreachable (Supabase answers 500 "Error sending … email"): say the e-mail did not go out.
+  if (code === 'email_send_failed' || /error sending .*e-?mail/.test(msg)) return a.mailFail;
+  if (code === 'email_provider_disabled' || code === 'otp_disabled') return a.emailOff;
   if (code === 'reauthentication_needed' || code === 'reauthentication_not_valid') return a.reauth;
   if (code === 'session_not_found' || code === 'refresh_token_not_found') return a.session;
   if (e?.status === 0 || msg.includes('fetch')) return a.network;
