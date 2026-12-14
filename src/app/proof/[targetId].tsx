@@ -2,6 +2,7 @@ import { CameraView, useCameraPermissions, type CameraType, type FlashMode } fro
 import { fmtNumber, lang, t } from '@/i18n';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
+import * as WebBrowser from 'expo-web-browser';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Easing, Image, Linking, ScrollView, StyleSheet, View } from 'react-native';
@@ -20,6 +21,7 @@ import { evidenceResize } from '@/shared/imageSize';
 import { api, type CaptureSession, type EvidenceKind, type Level, type Target, type VerdictResult } from '@/data';
 import { level as levelInfo } from '@/lib/levels';
 import { errorText } from '@/lib/errors';
+import { config } from '@/lib/config';
 import { haptics } from '@/lib/haptics';
 import { useNow, useReduceMotion } from '@/lib/hooks';
 import { ApiError } from '@/lib/supabase';
@@ -330,6 +332,11 @@ function Review({ target, tz, level, shots, notice, onRetakeAll, onAddScreenshot
       <Button label={t.proof.submit} icon="Sparkle" onPress={onSubmit} disabled={missingShot || (closes !== null && now > closes + 60_000)} />
       <Button kind="glass" label={req.live > 1 ? t.proof.retakeAll : t.proof.retake} icon="Retry" onPress={onRetakeAll} />
       <T variant="caption" tone="tertiary" align="center">{t.proof.cantEdit}</T>
+      {/* AI-processing notice, shown before every submission (GDPR transparency); links the policy once it exists. */}
+      <T variant="caption" tone="tertiary" align="center" testID="proof-ai-notice">
+        {t.proof.aiNotice}
+        {config.privacyUrl ? <>{' '}<T variant="caption" tone="secondary" onPress={() => WebBrowser.openBrowserAsync(config.privacyUrl)} accessibilityRole="link">{t.proof.aiNoticePrivacy}</T></> : null}
+      </T>
     </>}>
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         <IconButton icon="ChevronLeft" label={t.proof.retake} onPress={onRetakeAll} />

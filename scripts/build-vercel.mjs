@@ -9,6 +9,8 @@
 //
 // The anon key is public by design (row-level security protects the data); no secret is handled here.
 import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { assertPublishable } from './web-legal.mjs';
 
 export const PRODUCTION_REF = 'ibsrtuyrflvprmjuuoqb';
 const PRODUCTION = {
@@ -34,11 +36,35 @@ export function backendFor(env) {
   return { mode: 'demo', demo: '1', url: '', anonKey: '' };
 }
 
+/**
+ * Links to the legal pages. An approved text in web/legal/<slug>.md is published at /<slug> (scripts/web-legal.mjs),
+ * so the app and the landing link to it without anyone having to set a Vercel variable. A variable that is set
+ * (e.g. a page hosted elsewhere) wins. Without an approved text the link stays empty and the app hides it.
+ * `present` lists the slugs whose files exist; pure so it can be tested.
+ */
+export const LEGAL_PAGES = { privacy: 'EXPO_PUBLIC_PRIVACY_URL', terms: 'EXPO_PUBLIC_TERMS_URL' };
+export function legalEnvFor(env, present) {
+  const out = {};
+  for (const [slug, key] of Object.entries(LEGAL_PAGES)) out[key] = env[key]?.trim() || (present.includes(slug) ? `/${slug}` : '');
+  return out;
+}
+/** Production must not go live without both texts when REQUIRE_LEGAL=1 (set it in Vercel once the texts exist). */
+export function missingLegal(env, legal) {
+  return env.REQUIRE_LEGAL === '1' ? Object.entries(LEGAL_PAGES).filter(([, key]) => !legal[key]).map(([slug]) => slug) : [];
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const b = backendFor(process.env);
   const host = b.url ? new URL(b.url).host : 'none';
   console.log(`build-vercel: VERCEL_ENV=${process.env.VERCEL_ENV ?? 'local'} → ${b.mode} (backend: ${host})`);
-  const env = { ...process.env, EXPO_PUBLIC_DEMO: b.demo, EXPO_PUBLIC_SUPABASE_URL: b.url, EXPO_PUBLIC_SUPABASE_ANON_KEY: b.anonKey };
+  // Check the legal texts before the long export: a draft or a [[placeholder]] stops the build here.
+  const present = Object.keys(LEGAL_PAGES).filter((slug) => existsSync(`web/legal/${slug}.md`));
+  try { for (const slug of present) assertPublishable(slug, readFileSync(`web/legal/${slug}.md`, 'utf8')); } catch (e) { console.error(`build-vercel: ${e.message}`); process.exit(1); }
+  const legal = legalEnvFor(process.env, present);
+  const missing = missingLegal(process.env, legal);
+  if (missing.length) { console.error(`build-vercel: REQUIRE_LEGAL=1 but no approved text for: ${missing.join(', ')} (add web/legal/<slug>.md)`); process.exit(1); }
+  for (const [slug, key] of Object.entries(LEGAL_PAGES)) console.log(`build-vercel: ${slug} link → ${legal[key] || 'none (hidden in the app)'}`);
+  const env = { ...process.env, ...legal, EXPO_PUBLIC_DEMO: b.demo, EXPO_PUBLIC_SUPABASE_URL: b.url, EXPO_PUBLIC_SUPABASE_ANON_KEY: b.anonKey };
   for (const [cmd, args] of [['npx', ['expo', 'export', '-p', 'web']], ['node', ['scripts/web-landing.mjs']]]) {
     const r = spawnSync(cmd, args, { stdio: 'inherit', env });
     if (r.status !== 0) process.exit(r.status ?? 1);

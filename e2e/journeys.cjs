@@ -234,6 +234,8 @@ const dismissOk = async (p) => { const ok = p.getByRole('button', { name: 'OK' }
     const shoot = p.getByRole('button', { name: 'Take proof photo' });
     await shoot.click(); await see(p, 'Photo 2 of 2'); await p.waitForTimeout(700);
     await shoot.click(); await p.waitForTimeout(1000);
+    // GDPR transparency: the AI-processing notice is on screen before the proof is sent.
+    if (!/sent to Google’s Gemini AI to check the proof/.test(await body(p))) throw new Error('AI-processing notice missing before submit');
     await btn(p, 'Submit for verification').click();
     await p.waitForTimeout(3500);
     const v = /Done\. No excuses\.|Needs more evidence|Checking your proof/i.exec(await body(p))?.[0];
