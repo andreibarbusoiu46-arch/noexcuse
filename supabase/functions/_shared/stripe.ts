@@ -111,3 +111,16 @@ export async function fetchSnapshot(key: string, subscriptionId: string, eventCr
   const sub = await stripe<Sub>(key, "GET", `/subscriptions/${encodeURIComponent(subscriptionId)}`, { expand: ["latest_invoice"] });
   return snapshot(sub, eventCreated);
 }
+
+/**
+ * A delivery of an event id already claimed. Processing is idempotent (the subscription is re-read from Stripe and
+ * saved only if newer), so the only cost of processing twice is one Stripe read. A claim younger than this is
+ * probably a parallel delivery still running: answer "duplicate". An older claim may belong to a run that crashed
+ * or timed out before answering (Stripe then retries, minutes later): process it again instead of dropping it.
+ */
+export const STRIPE_REPROCESS_AFTER_MS = 60_000;
+export function reprocessClaimed(claimedAtIso: string | null | undefined, nowMs: number): boolean {
+  if (!claimedAtIso) return true; // claim row gone (the failed run released it): process
+  const at = Date.parse(claimedAtIso);
+  return Number.isNaN(at) || nowMs - at >= STRIPE_REPROCESS_AFTER_MS;
+}

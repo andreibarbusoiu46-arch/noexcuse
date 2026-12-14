@@ -1,8 +1,9 @@
-// Stripe → NoExcuse. Verifies the signature over the raw body, processes each event id once, and
+// Stripe → NoExcuse. Verifies the signature over the raw body, processes each event id once (a redelivery of an
+// event claimed more than a minute ago is processed again: see reprocessClaimed), and
 // re-reads the subscription from Stripe before saving (events can arrive late or out of order).
 // Deploy with verify_jwt = false: Stripe authenticates with its signature, not a Supabase token.
 import { adminClient, json } from "../_shared/http.ts";
-import { fetchSnapshot, stripe, stripeKey, verifyStripeSignature } from "../_shared/stripe.ts";
+import { fetchSnapshot, reprocessClaimed, stripe, stripeKey, verifyStripeSignature } from "../_shared/stripe.ts";
 
 type Obj = Record<string, unknown> & { id?: string; object?: string };
 type Event = { id: string; type: string; created: number; livemode: boolean; data: { object: Obj } };
@@ -28,7 +29,13 @@ Deno.serve(async (req) => {
   if (/^sk_live_|^rk_live_/.test(key) !== event.livemode) return json(200, { ignored: "mode_mismatch" });
 
   const { data: fresh } = await db.rpc("stripe_claim_event", { p_id: event.id, p_type: event.type });
-  if (fresh === false) return json(200, { duplicate: true });
+  if (fresh === false) {
+    // Seen before. If that run is long finished or died without answering, Stripe is retrying: process again
+    // (idempotent). Only a claim from the last minute is treated as a parallel delivery still in progress.
+    const { data: prev } = await db.from("stripe_events").select("received_at").eq("id", event.id).maybeSingle();
+    if (!reprocessClaimed(prev?.received_at, Date.now())) return json(200, { duplicate: true });
+    console.warn("stripe-webhook: reprocessing redelivered event", event.type);
+  }
 
   try {
     const o = event.data.object;

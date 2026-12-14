@@ -41,3 +41,15 @@ Deno.test("stripe: live keys stay off until live payments are approved", () => {
   assert.equal(stripeKey(env({ STRIPE_SECRET_KEY: "sk_test_abc" })), "sk_test_abc");
   assert.equal(stripeKey(env({ STRIPE_SECRET_KEY: "pk_test_abc" })), null);
 });
+
+import { reprocessClaimed, STRIPE_REPROCESS_AFTER_MS } from "../_shared/stripe.ts";
+
+Deno.test("stripe: a redelivered event is processed again unless its claim is under a minute old", () => {
+  const now = Date.parse("2026-12-14T12:00:00.000Z");
+  const ago = (ms: number) => new Date(now - ms).toISOString();
+  assert.equal(reprocessClaimed(ago(5_000), now), false);                 // parallel delivery still running
+  assert.equal(reprocessClaimed(ago(STRIPE_REPROCESS_AFTER_MS), now), true); // earlier run crashed / Stripe retry
+  assert.equal(reprocessClaimed(ago(3_600_000), now), true);
+  assert.equal(reprocessClaimed(null, now), true);                         // claim released by a failed run
+  assert.equal(reprocessClaimed("garbage", now), true);
+});
