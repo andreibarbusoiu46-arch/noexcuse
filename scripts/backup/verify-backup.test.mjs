@@ -9,12 +9,12 @@ const APP = ['profiles', 'habits', 'targets', 'proofs', 'proof_items', 'score_ev
 const schema = APP.map((t) => `CREATE TABLE IF NOT EXISTS "public"."${t}" (id uuid);`).join('\n');
 const copy = (t, n) => `COPY "${t.split('.')[0]}"."${t.split('.')[1]}" ("id") FROM stdin;\n${Array.from({ length: n }, (_, i) => `row${i}`).join('\n')}${n ? '\n' : ''}\\.\n`;
 
-function run(dumpRows, live) {
+function run(dumpRows, live, countsText) {
   const dir = mkdtempSync(join(tmpdir(), 'nx-backup-'));
   writeFileSync(join(dir, 'roles.sql'), '-- roles\n');
   writeFileSync(join(dir, 'schema.sql'), schema);
   writeFileSync(join(dir, 'data.sql'), Object.entries(dumpRows).map(([t, n]) => copy(t, n)).join('\n'));
-  writeFileSync(join(dir, 'counts.json'), JSON.stringify([{ counts: live }]));
+  if (countsText !== null) writeFileSync(join(dir, 'counts.json'), countsText ?? JSON.stringify([{ counts: live }]));
   const r = spawnSync(process.execPath, ['scripts/backup/verify-backup.mjs', dir], { encoding: 'utf8' });
   rmSync(dir, { recursive: true, force: true });
   return { valid: r.status === 0 && /BACKUP VALID/.test(r.stdout), out: r.stdout + r.stderr };
@@ -36,4 +36,10 @@ r = run(base, { ...base, 'public.notification_log': 500 });
 check('an operational table far off (+132) → NOT VALID', !r.valid, r.out);
 r = run({ ...base, 'auth.refresh_tokens': 0 }, base);
 check('operational table empty in the dump but not live → NOT VALID', !r.valid, r.out);
+r = run(base, base, null);
+check('counts.json missing → NOT VALID (a cut-short dump would otherwise pass)', !r.valid && /counts\.json not found/.test(r.out), r.out);
+r = run(base, base, '{not json');
+check('counts.json unreadable → NOT VALID', !r.valid && /unreadable or empty/.test(r.out), r.out);
+r = run(base, base, '[]');
+check('counts.json empty → NOT VALID', !r.valid && /unreadable or empty/.test(r.out), r.out);
 process.exit(failed ? 1 : 0);
