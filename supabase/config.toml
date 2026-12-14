@@ -31,5 +31,7 @@ verify_jwt = true
 # Called by RevenueCat and pg_cron, authenticated by their own shared secrets instead.
 [functions.revenuecat-webhook]
 verify_jwt = false
+[functions.marketing-tick]
+verify_jwt = false
 [functions.cron-tick]
 verify_jwt = false

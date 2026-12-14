@@ -336,6 +336,8 @@ export default function Settings() {
       {admin.data ? (
         <Card padding={0} style={{ gap: 0 }}>
           <SettingsRow icon="Sparkle" label={t.aiUsage.settingsRow} onPress={() => router.push('/ai-usage')} />
+          <Divider />
+          <SettingsRow icon="Bolt" label="Marketing Command Center" onPress={() => router.push('/marketing')} />
         </Card>
       ) : null}
 

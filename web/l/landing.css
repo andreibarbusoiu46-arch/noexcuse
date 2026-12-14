@@ -675,3 +675,16 @@ html { scroll-behavior: smooth; scroll-padding-top: 96px; }
   .hero .btn, .hero .btn-ghost::before { transition: none; }
   .hero .btn-solid:hover { transform: none; }
 }
+
+/* Waitlist (final section) */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+.waitlist { max-width: 520px; margin: 56px auto 0; display: grid; gap: 14px; text-align: left; }
+.waitlist-lede { margin: 0; color: var(--paper); opacity: .78; font: 400 16px/1.5 var(--sans); text-align: center; }
+.waitlist-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.waitlist-row .btn { flex: 1 0 auto; }
+.waitlist input[type="email"] { flex: 1 1 240px; min-height: 54px; padding: 0 22px; border-radius: 999px; border: 0; background: var(--glass); color: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); font: 400 16px/1 var(--sans); }
+.waitlist input[type="email"]:focus-visible { outline: 2px solid var(--paper); outline-offset: 2px; }
+.waitlist-consent { display: flex; gap: 10px; align-items: flex-start; color: var(--paper); opacity: .66; font: 400 13px/1.45 var(--sans); }
+.waitlist-consent input { margin-top: 2px; accent-color: #fff; }
+.waitlist-status { margin: 0; min-height: 1.4em; color: var(--paper); font: 500 14px/1.4 var(--sans); text-align: center; }
+.waitlist-status.bad { opacity: .7; }

@@ -318,3 +318,58 @@
   }
   select(0);
 })();
+
+/* ── Funnel: a cookieless visit counter and the iPhone waitlist ──
+   Both call public, rate-limited database functions with the publishable key that the build writes into
+   <meta name="nx-api">. The counter sends only the page path, the referring site and the UTM source:
+   no cookies, no identifiers, no IP stored. It respects Do Not Track / Global Privacy Control. */
+(function () {
+  'use strict';
+  var meta = document.querySelector('meta[name="nx-api"]');
+  if (!meta || !window.fetch) return;
+  var base = meta.getAttribute('content'), key = meta.getAttribute('data-key');
+  if (!base || !key) return;
+  function rpc(fn, body) {
+    return fetch(base.replace(/\/$/, '') + '/rest/v1/rpc/' + fn, {
+      method: 'POST', keepalive: true,
+      headers: { 'content-type': 'application/json', apikey: key, authorization: 'Bearer ' + key },
+      body: JSON.stringify(body)
+    }).then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); });
+  }
+  var params = new URLSearchParams(location.search);
+  var optedOut = navigator.doNotTrack === '1' || window.doNotTrack === '1' || navigator.globalPrivacyControl === true;
+  if (!optedOut) {
+    try {
+      var k = 'nx.v.' + location.pathname;
+      // One count per page per browser tab session; sessionStorage is not a cookie and is never sent anywhere.
+      if (!sessionStorage.getItem(k)) {
+        sessionStorage.setItem(k, '1');
+        rpc('track_visit', { p_path: location.pathname, p_referrer: document.referrer || '', p_utm_source: params.get('utm_source') || '' }).catch(function () {});
+      }
+    } catch (e) { /* storage blocked: skip counting rather than double-count */ }
+  }
+
+  var form = document.getElementById('waitlist');
+  if (!form) return;
+  form.hidden = false;
+  var status = form.querySelector('.waitlist-status');
+  var button = form.querySelector('button');
+  var utm = {};
+  ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content'].forEach(function (p) { if (params.get(p)) utm[p] = params.get(p); });
+  var say = function (t, bad) { status.textContent = t; status.classList.toggle('bad', !!bad); };
+  form.addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var email = form.email.value.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) return say('That e-mail doesn’t look right.', true);
+    if (!form.consent.checked) return say('Tick the box so we’re allowed to write to you.', true);
+    button.disabled = true; say('Saving…');
+    rpc('join_waitlist', { p_email: email, p_consent: true, p_source: 'landing', p_utm: utm, p_lang: (document.documentElement.lang || 'en').slice(0, 2) })
+      .then(function (r) {
+        if (r === 'ok') { form.reset(); say('You’re on the list. One e-mail when the iPhone app is out.'); }
+        else if (r === 'busy') say('Too many sign-ups right now. Try again in a minute.', true);
+        else say('That didn’t work. Check the e-mail and try again.', true);
+      })
+      .catch(function () { say('Couldn’t reach the server. Try again in a moment.', true); })
+      .then(function () { button.disabled = false; });
+  });
+})();
