@@ -59,7 +59,22 @@ Deno.serve(withCors(async (req) => {
       : "Couldn’t delete every stored photo, so the account wasn’t deleted. Try again — photos already removed stay removed.");
   }
 
+  // In-app purchase webhooks keep the user id (no foreign key, so no cascade): remove them with the account.
+  const { error: rcErr } = await db.from("revenuecat_events").delete().eq("app_user_id", user.id);
+  if (rcErr) return fail(500, "server_error", "Couldn’t delete the account. Try again.");
+
   const { error } = await db.auth.admin.deleteUser(user.id);
   if (error) return fail(500, "server_error", "Couldn’t delete the account. Try again.");
+
+  // The Stripe customer holds the e-mail, name and address typed into Checkout. Deleting it keeps invoices and
+  // payments (Stripe retains them for accounting) but removes the person's details. Only after the account is gone,
+  // and best effort: a Stripe hiccup must never block or undo an erasure the user asked for.
+  if (billing?.stripe_customer_id) {
+    const key = stripeKey();
+    if (key) {
+      await stripe(key, "DELETE", `/customers/${encodeURIComponent(billing.stripe_customer_id)}`)
+        .catch((e) => console.error("delete-account: Stripe customer not deleted", e instanceof Error ? e.message : String(e)));
+    }
+  }
   return json(200, { deleted: true });
 }));
