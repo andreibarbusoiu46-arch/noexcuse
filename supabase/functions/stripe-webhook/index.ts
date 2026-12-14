@@ -3,7 +3,7 @@
 // re-reads the subscription from Stripe before saving (events can arrive late or out of order).
 // Deploy with verify_jwt = false: Stripe authenticates with its signature, not a Supabase token.
 import { adminClient, json } from "../_shared/http.ts";
-import { fetchSnapshot, reprocessClaimed, stripe, stripeKey, verifyStripeSignature } from "../_shared/stripe.ts";
+import { expireOpenCheckouts, fetchSnapshot, reprocessClaimed, stripe, stripeKey, verifyStripeSignature } from "../_shared/stripe.ts";
 
 type Obj = Record<string, unknown> & { id?: string; object?: string };
 type Event = { id: string; type: string; created: number; livemode: boolean; data: { object: Obj } };
@@ -42,6 +42,8 @@ Deno.serve(async (req) => {
     // Link the customer to the user as soon as Checkout completes (the customer was created with the user id).
     if (event.type === "checkout.session.completed" && typeof o.customer === "string" && typeof o.client_reference_id === "string") {
       await db.from("billing_customers").upsert({ user_id: o.client_reference_id, stripe_customer_id: o.customer }, { onConflict: "user_id", ignoreDuplicates: true });
+      // A second open Checkout (another tab, an old link) could start a second subscription or a second trial.
+      await expireOpenCheckouts(key, o.customer, o.id ?? null).catch((e) => console.warn("stripe-webhook: expire open checkouts", (e as Error).message));
     }
     const subId = subscriptionOf(o);
     if (subId) {

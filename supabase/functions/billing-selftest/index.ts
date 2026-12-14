@@ -84,6 +84,8 @@ Deno.serve(async (req) => {
         && plan.body?.trial_days === 3 && plan.body?.mode === "test", plan);
       const co = await billing(A.token, "checkout");
       ok("checkout: Stripe Checkout session created", co.status === 200 && String(co.body?.url ?? "").startsWith("https://checkout.stripe.com/"), co.status);
+      const co2 = await billing(A.token, "checkout");
+      ok("checkout: a second click reuses the open session (one open Checkout per customer)", co2.status === 200 && co2.body?.url === co.body?.url && co2.body?.reused === true, co2.status);
       const { data: bc } = await admin.from("billing_customers").select("stripe_customer_id").eq("user_id", A.id).maybeSingle();
       ok("checkout: Stripe customer linked to the user", !!bc?.stripe_customer_id, bc);
       if (bc?.stripe_customer_id) customers.push(bc.stripe_customer_id as string);
