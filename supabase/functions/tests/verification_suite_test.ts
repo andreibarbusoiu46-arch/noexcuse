@@ -171,3 +171,46 @@ Deno.test("suite: user-written text cannot forge a server line or close its quot
   nodeAssert.equal(userText('a"""b\n c', 50), `"""a"b c"""`);
   nodeAssert.equal(userText("x".repeat(900), 300).length, 306);
 });
+
+// Difficult photos (blur, darkness, several people, poor form, missing or ambiguous evidence). The model's reading
+// of the pixels is simulated; what is tested is that the server's rules turn each reading into a fair outcome.
+Deno.test("suite: difficult photos — blur, darkness, crowds, poor form, missing and ambiguous evidence", () => {
+  const gym = inputOf(CASES.find((x) => x.name === "C1")!);
+  const reqs = requirementsFor(gym.activity, gym.level);
+  const ans = (o: Record<string, unknown>) => ({
+    status: "VERIFIED", confidence: 0.92, summary: "", consistency: "", explanation: "x", next_action: "",
+    evidence: [{ image: 1, shows: "", relation: "shows_activity", concerns: "" }],
+    requirements: reqs.map((r) => ({ id: r.id, satisfied: true, image: 1, note: "" })),
+    consistency_check: { verdict: "single_photo", differences: [] }, reject_reason: "none", ...o,
+  });
+  const run = (o: Record<string, unknown>, input: EngineInput = gym) => finalizeAnalysis(ans(o), input, reqs);
+  const ev = (shows: string, relation: string, concerns = "") => [{ image: 1, shows, relation, concerns }];
+
+  // Blurry or too dark: never verified, never penalised — the user is asked for a clearer photo.
+  for (const shows of ["a heavily blurred shape", "an almost black frame"]) {
+    nodeAssert.equal(run({ evidence: ev(shows, "unreadable") }).status, "NEEDS_MORE_EVIDENCE", shows);
+    nodeAssert.equal(run({ status: "REJECTED", confidence: 0.95, reject_reason: "unrelated", evidence: ev(shows, "unreadable") }).status, "NEEDS_MORE_EVIDENCE", shows);
+  }
+  // A gym class with several people training: still verified (the crowd is no reason to doubt it).
+  nodeAssert.equal(run({ evidence: ev("a group class doing squats with barbells", "shows_activity") }).status, "VERIFIED");
+  // Poor form: the model wrongly rejects a real workout because of technique → the server refuses the penalty.
+  const form = run({ status: "REJECTED", confidence: 0.95, reject_reason: "unrelated", evidence: ev("a man deadlifting with a rounded back", "shows_activity", "rounded back") });
+  nodeAssert.notEqual(form.status, "REJECTED");
+  // Missing evidence: no image the model could tie to the activity → never verified.
+  nodeAssert.notEqual(run({ evidence: [] , requirements: [] }).status, "VERIFIED");
+  // Screenshot only (gallery, can be old or someone else's) → never verified on its own.
+  const shotOnly = { ...gym, images: [{ kind: "screenshot" as const, base64: "S" }] };
+  nodeAssert.notEqual(run({ evidence: ev("a workout app summary for today", "shows_activity") }, shotOnly).status, "VERIFIED");
+  // Ambiguous: only related things (equipment, nobody training), even with a confident "VERIFIED" → more evidence.
+  nodeAssert.equal(run({ evidence: ev("an empty squat rack", "related_incomplete"), requirements: reqs.map((r) => ({ id: r.id, satisfied: false, image: 0, note: "" })) }).status, "NEEDS_MORE_EVIDENCE");
+  // The activity only on a TV screen: unrelated → may be rejected (with confidence), never verified.
+  nodeAssert.notEqual(run({ evidence: ev("a TV showing a weightlifting competition", "unrelated") }).status, "VERIFIED");
+});
+
+Deno.test("suite: the prompt states the fairness rules (form, other people, screens) and keeps the strict ones", () => {
+  const text = buildEngineRequest(inputOf(CASES[0]), requirementsFor(inputOf(CASES[0]).activity, "standard")).system ?? "";
+  for (const rule of ["not how well", "Other people may be in the photo", "never try to identify anyone", "only on a TV, poster or another screen",
+    "never verify on a screenshot alone", "too dark/blurry", "Only reject when you are confident"]) {
+    nodeAssert.ok(text.includes(rule), `prompt lacks: ${rule}`);
+  }
+});
