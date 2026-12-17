@@ -48,6 +48,8 @@ jobs:
         with:
           deno-version: v2.x
       - run: deno test --allow-env --allow-read=supabase/functions/tests/fixtures --no-lock --node-modules-dir=none supabase/functions/tests
+      # App helpers (src/lib) with react-native stubbed: auth messages users see.
+      - run: deno test --allow-env --no-lock --node-modules-dir=none --unstable-sloppy-imports --import-map=tests/app/import_map.json tests/app
 
   database:
     name: Database tests

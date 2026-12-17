@@ -16,6 +16,7 @@
   ],
   "exclude": [
     "supabase/functions",
+    "tests/app",
     "node_modules"
   ]
 }
