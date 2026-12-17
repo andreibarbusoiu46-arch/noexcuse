@@ -14,7 +14,7 @@ import { Screen } from '@/components/Screen';
 import { Tap } from '@/components/Tap';
 import { T } from '@/components/Text';
 import { ageMetadata } from '@/lib/age';
-import { authError, authProviders, authUrl, isEmail, passwordStrength, remembering, setRemember } from '@/lib/auth';
+import { authError, authProviders, authUrl, isEmail, passwordStrength, remembering, resetSendFailed, setRemember } from '@/lib/auth';
 import { config } from '@/lib/config';
 import { haptics } from '@/lib/haptics';
 import { supabase } from '@/lib/supabase';
@@ -147,8 +147,8 @@ export default function SignIn() {
     setBusy(true); setError(null);
     const { error: e } = await supabase.auth.resetPasswordForEmail(addr(), { redirectTo: authUrl('/reset-password') });
     setBusy(false);
-    // Same answer whether or not the account exists; only real problems (limits, bad address) are shown.
-    if (e && (e.status === 429 || e.code === 'email_address_invalid' || e.code === 'over_email_send_rate_limit')) return fail(authError(e));
+    // Same answer whether or not the account exists; only real problems (limits, bad address, send failure) are shown.
+    if (resetSendFailed(e)) return fail(authError(e));
     cool.start();
     go('forgotSent');
   }

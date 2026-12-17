@@ -37,10 +37,19 @@ for (const m of data.matchAll(insRe)) {
   rows[`${m[1]}.${m[2]}`] = (rows[`${m[1]}.${m[2]}`] ?? 0) + n;
 }
 
+// Without the live row counts nothing proves the dump holds all the data (a dump cut short still parses), so a
+// missing, unreadable or empty counts.json makes the backup NOT VALID instead of passing with a note.
+let counts = null;
 if (existsSync(`${dir}/counts.json`)) {
-  let counts = JSON.parse(readFileSync(`${dir}/counts.json`, 'utf8'));
-  if (Array.isArray(counts)) counts = counts[0]?.counts ?? counts[0];
-  if (counts.counts) counts = counts.counts;
+  try {
+    counts = JSON.parse(readFileSync(`${dir}/counts.json`, 'utf8'));
+    if (Array.isArray(counts)) counts = counts[0]?.counts ?? counts[0];
+    if (counts?.counts) counts = counts.counts;
+    if (!counts || typeof counts !== 'object' || !Object.keys(counts).length) counts = null;
+  } catch { counts = null; }
+  if (!counts) fail.push('counts.json is unreadable or empty: run row_counts.sql right after the dump and save its result');
+} else fail.push('counts.json not found: row counts cannot be compared (run row_counts.sql right after the dump)');
+if (counts) {
   let compared = 0;
   for (const [t, n] of Object.entries(counts)) {
     if (Number(n) === 0 && !rows[t]) continue;
@@ -54,7 +63,7 @@ if (existsSync(`${dir}/counts.json`)) {
     } else fail.push(`rows: ${t} live ${n}, in dump ${rows[t] ?? 0}`);
   }
   out.push(`row counts compared for ${compared} non-empty tables`);
-} else out.push('counts.json not found: row counts NOT compared (run row_counts.sql right after the dump)');
+}
 
 console.log(out.join('\n'));
 if (fail.length) { console.error('BACKUP NOT VALID:\n' + fail.join('\n')); process.exit(1); }

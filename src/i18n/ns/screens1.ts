@@ -50,9 +50,9 @@ export const en = {
       strength: ['Too weak', 'Weak', 'Fair', 'Good', 'Strong'], label: 'Password strength' },
     err: {
       invalid: 'Email or password is wrong.', notConfirmed: 'Confirm your email first — open the link we sent you.', exists: 'An account with this email already exists. Sign in instead.',
-      weak: 'Choose a stronger password.', same: 'The new password must be different from the current one.', badEmail: 'Enter a valid email address.',
+      weak: 'Choose a stronger password.', pwned: 'This password has appeared in a data breach, so it isn’t safe. Choose a different one.', same: 'The new password must be different from the current one.', badEmail: 'Enter a valid email address.',
       rate: 'Too many attempts. Wait a few minutes and try again.', expired: 'This link has expired or was already used. Request a new one.',
-      signupOff: 'New sign-ups are paused right now.', reauth: 'For your security, sign in again and retry.', session: 'Your session ended. Sign in again.',
+      signupOff: 'New sign-ups are paused right now.', mailFail: 'We couldn’t send the email right now. Nothing changed — try again in a few minutes.', emailOff: 'Email sign-in is switched off right now. Use another sign-in option.', reauth: 'For your security, sign in again and retry.', session: 'Your session ended. Sign in again.',
       network: 'No connection. Check your internet and try again.', generic: 'Something went wrong. Try again.',
     },
     google: 'Continue with Google', signUpEmail: 'Create account with email', haveAccount: 'I already have an account',
@@ -179,9 +179,9 @@ export const ro: typeof en = {
       strength: ['Prea slabă', 'Slabă', 'Acceptabilă', 'Bună', 'Puternică'], label: 'Puterea parolei' },
     err: {
       invalid: 'Emailul sau parola sunt greșite.', notConfirmed: 'Confirmă întâi emailul — deschide linkul pe care ți l-am trimis.', exists: 'Există deja un cont cu acest email. Autentifică-te.',
-      weak: 'Alege o parolă mai puternică.', same: 'Parola nouă trebuie să fie diferită de cea actuală.', badEmail: 'Introdu o adresă de email validă.',
+      weak: 'Alege o parolă mai puternică.', pwned: 'Parola aceasta a apărut într-o scurgere de date, deci nu e sigură. Alege alta.', same: 'Parola nouă trebuie să fie diferită de cea actuală.', badEmail: 'Introdu o adresă de email validă.',
       rate: 'Prea multe încercări. Așteaptă câteva minute și încearcă din nou.', expired: 'Linkul a expirat sau a fost deja folosit. Cere unul nou.',
-      signupOff: 'Înregistrările noi sunt oprite momentan.', reauth: 'Pentru siguranță, autentifică-te din nou și reîncearcă.', session: 'Sesiunea s-a încheiat. Autentifică-te din nou.',
+      signupOff: 'Înregistrările noi sunt oprite momentan.', mailFail: 'Nu am putut trimite e-mailul acum. Nu s-a schimbat nimic — încearcă din nou peste câteva minute.', emailOff: 'Autentificarea prin e-mail este oprită momentan. Folosește altă opțiune.', reauth: 'Pentru siguranță, autentifică-te din nou și reîncearcă.', session: 'Sesiunea s-a încheiat. Autentifică-te din nou.',
       network: 'Nu ai conexiune. Verifică internetul și încearcă din nou.', generic: 'Ceva n-a mers. Încearcă din nou.',
     },
     google: 'Continuă cu Google', signUpEmail: 'Creează cont cu email', haveAccount: 'Am deja cont',

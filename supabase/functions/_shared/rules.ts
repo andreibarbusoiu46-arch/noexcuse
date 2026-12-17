@@ -27,6 +27,25 @@ export function retryIdleMs(attempts: number): number {
   const n = Math.max(1, Math.floor(attempts));
   return Math.min(RETRY_IDLE_MS * 2 ** (n - 1), RETRY_MAX_IDLE_MS);
 }
+/**
+ * Appeals: the review runs live when the appeal is filed and is retried by cron. A review in flight is claimed by
+ * writing ai_raw.at; another run may claim it only once that mark is older than the longest live review
+ * (3 model requests of up to 60 s, plus back-off), so the same appeal is never sent to the AI twice at once.
+ */
+export const APPEAL_IN_FLIGHT_MS = 4 * 60_000;
+export const APPEALS_PER_TICK = 5;
+/** May a review start now? Free when never claimed, or when the last claim/try (`lastAtIso`) is older than the in-flight window. */
+export function appealClaimable(lastAtIso: string | null | undefined, claimed: boolean | undefined, nowMs: number): boolean {
+  if (!lastAtIso || !claimed) return true; // never claimed, or the last mark is a finished (failed) try
+  const at = Date.parse(lastAtIso);
+  return Number.isNaN(at) || nowMs - at >= APPEAL_IN_FLIGHT_MS;
+}
+/** Is a pending appeal due for a (re)try? First try one minute after filing, then the proof back-off schedule. */
+export function appealDue(attempts: number, lastAtIso: string | null | undefined, createdIso: string, now: Date): boolean {
+  if (!attempts || attempts < 1) return now.getTime() - new Date(createdIso).getTime() >= 60_000;
+  return now.getTime() - new Date(lastAtIso ?? createdIso).getTime() >= retryIdleMs(attempts);
+}
+
 /** Is a proof whose last attempt (judged_at, else created_at) was at `lastIso` due for its next retry? */
 export function retryDue(attempts: number, lastIso: string, now: Date): boolean {
   return now.getTime() - new Date(lastIso).getTime() >= retryIdleMs(attempts);

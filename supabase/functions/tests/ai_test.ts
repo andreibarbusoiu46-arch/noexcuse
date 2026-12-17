@@ -288,7 +288,7 @@ Deno.test("privacy: an evidence request carries only the commitment, times, rule
   assert(!/display.?name|username|user_id/i.test(text));
 });
 
-Deno.test("fallback model: used only for the last attempt, only after transient failures of the main model", async () => {
+Deno.test("fallback model: after an overload of the main model the next attempt goes to the fallback", async () => {
   const seen: string[] = [];
   const overloaded: typeof fetch = (url) => {
     const m = /models\/([^:]+):/.exec(String(url))![1];
@@ -297,8 +297,8 @@ Deno.test("fallback model: used only for the last attempt, only after transient 
   };
   const fb: LlmConfig = { ...cfg, fallbackModel: "gemini-backup" };
   const r = await llmCall({ feature: "coach", system: "s", parts: [{ text: "x" }] }, { config: fb, fetchImpl: overloaded, sleep: noSleep });
-  assertEquals([r.text, r.model, r.attempts], ["ok", "gemini-backup", 3]);
-  assertEquals(seen, ["gemini-test", "gemini-test", "gemini-backup"]);
+  assertEquals([r.text, r.model, r.attempts], ["ok", "gemini-backup", 2]);
+  assertEquals(seen, ["gemini-test", "gemini-backup"]);
 
   // A quota (billing) error is not transient: no fallback, fail fast.
   const models: string[] = [];
@@ -322,7 +322,7 @@ Deno.test("retry back-off between model requests is jittered and bounded (no thu
   if (!(waits[0] >= 500 && waits[0] <= 1000 && waits[1] >= 1500 && waits[1] <= 3000)) throw new Error(`waits ${waits}`);
 });
 
-Deno.test("fallback model: never an extra call — it replaces the last attempt, at most maxAttempts requests", async () => {
+Deno.test("fallback model: rotation never adds a call — at most maxAttempts requests in total", async () => {
   const fb: LlmConfig = { ...cfg, fallbackModel: "gemini-backup" };
   const req = { feature: "verify" as const, system: "s", parts: [{ text: "x" }] };
   const run = async (answer: (model: string, n: number) => [number, unknown], maxAttempts?: number) => {
@@ -337,19 +337,35 @@ Deno.test("fallback model: never an extra call — it replaces the last attempt,
     return { r, seen };
   };
   const busy = { error: { status: "UNAVAILABLE", message: "overloaded" } };
+  let d0 = 0;
 
-  // Main model recovers on the 2nd try: the fallback is never called.
+  // One overload of the main model: the 2nd request goes to the fallback, which answers.
   const a = await run((_m, n) => (n === 1 ? [503, busy] : [200, gem("ok")]));
-  assertEquals(a.seen, ["gemini-test", "gemini-test"]);
-  assertEquals((a.r as { model: string }).model, "gemini-test");
+  assertEquals(a.seen, ["gemini-test", "gemini-backup"]);
+  assertEquals((a.r as { model: string }).model, "gemini-backup");
+
+  // Fallback busy too, main back by the 3rd request (seen in staging on 8 Dec): main answers.
+  const c3 = await run((m, n) => (n < 3 ? [503, busy] : [200, gem("ok")]));
+  assertEquals([c3.seen, (c3.r as { model: string }).model], [["gemini-test", "gemini-backup", "gemini-test"], "gemini-test"]);
 
   // Main model answers at once: exactly one request.
   assertEquals((await run(() => [200, gem("ok")])).seen, ["gemini-test"]);
 
   // Both down: still exactly 3 requests (no 4th), and the error names the fallback that was tried last.
   const b = await run(() => [503, busy]);
-  assertEquals(b.seen, ["gemini-test", "gemini-test", "gemini-backup"]);
-  assertEquals([(b.r as LlmError).code, (b.r as LlmError).model], ["server", "gemini-backup"]);
+  assertEquals(b.seen, ["gemini-test", "gemini-backup", "gemini-test"]);
+  assertEquals([(b.r as LlmError).code, (b.r as LlmError).model], ["server", "gemini-test"]);
+
+  // A retired fallback (404, seen on staging with gemini-2.5-flash-lite) does not end the call: main model continues.
+  const d = await run((m) => (m === "gemini-backup" ? [404, { error: { code: 404, message: "models/gemini-backup is not found" } }] : (d0++ === 0 ? [503, busy] : [200, gem("ok")])));
+  assertEquals([d.seen, (d.r as { model: string }).model], [["gemini-test", "gemini-backup", "gemini-test"], "gemini-test"]);
+
+  // A 404 of the MAIN model is a configuration error: stop at once, no rotation, one request.
+  const e = await run((m) => (m === "gemini-test" ? [404, { error: { code: 404, message: "not found" } }] : [200, gem("ok")]));
+  assertEquals([e.seen, (e.r as LlmError).code], [["gemini-test"], "bad_request"]);
+
+  // maxAttempts 2 (Coach): main, then fallback — never a third.
+  assertEquals((await run(() => [503, busy], 2)).seen, ["gemini-test", "gemini-backup"]);
 
   // A bad answer (invalid JSON for the schema) is not an outage: retries stay on the main model.
   const calls2: string[] = [];

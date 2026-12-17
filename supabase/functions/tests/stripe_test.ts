@@ -41,3 +41,33 @@ Deno.test("stripe: live keys stay off until live payments are approved", () => {
   assert.equal(stripeKey(env({ STRIPE_SECRET_KEY: "sk_test_abc" })), "sk_test_abc");
   assert.equal(stripeKey(env({ STRIPE_SECRET_KEY: "pk_test_abc" })), null);
 });
+
+import { reprocessClaimed, STRIPE_REPROCESS_AFTER_MS } from "../_shared/stripe.ts";
+
+Deno.test("stripe: a redelivered event is processed again unless its claim is under a minute old", () => {
+  const now = Date.parse("2026-12-14T12:00:00.000Z");
+  const ago = (ms: number) => new Date(now - ms).toISOString();
+  assert.equal(reprocessClaimed(ago(5_000), now), false);                 // parallel delivery still running
+  assert.equal(reprocessClaimed(ago(STRIPE_REPROCESS_AFTER_MS), now), true); // earlier run crashed / Stripe retry
+  assert.equal(reprocessClaimed(ago(3_600_000), now), true);
+  assert.equal(reprocessClaimed(null, now), true);                         // claim released by a failed run
+  assert.equal(reprocessClaimed("garbage", now), true);
+});
+
+import { planCheckout, REUSE_CHECKOUT_S } from "../_shared/stripe.ts";
+
+Deno.test("stripe: one open Checkout per customer — reuse a fresh one, expire every other", () => {
+  const now = 1_800_000_000;
+  const s = (id: string, ago: number, url: string | null = `https://checkout/${id}`) => ({ id, url, created: now - ago, status: "open" });
+  assert.deepEqual(planCheckout([], now), { reuse: null, expire: [] });
+  // Double click: the 20-second-old session is reused, nothing expired.
+  const dbl = planCheckout([s("a", 20)], now);
+  assert.equal(dbl.reuse?.id, "a"); assert.deepEqual(dbl.expire, []);
+  // Old tab from yesterday + a fresh one: reuse the fresh one, expire the old (no second subscription / trial).
+  const two = planCheckout([s("old", 80_000), s("new", 30)], now);
+  assert.equal(two.reuse?.id, "new"); assert.deepEqual(two.expire, ["old"]);
+  // Only stale ones: nothing to reuse, all expired before a new session is made.
+  assert.deepEqual(planCheckout([s("x", REUSE_CHECKOUT_S), s("y", 5_000)], now), { reuse: null, expire: ["x", "y"] });
+  // Completed sessions in the list are left alone; a session with no URL is never handed back.
+  assert.deepEqual(planCheckout([{ ...s("done", 10), status: "complete" }, s("nourl", 10, null)], now), { reuse: null, expire: ["nourl"] });
+});

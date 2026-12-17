@@ -7,7 +7,7 @@ import { PasswordField } from '@/components/PasswordField';
 import { Screen } from '@/components/Screen';
 import { T } from '@/components/Text';
 import { t } from '@/i18n';
-import { authError, authUrl, isEmail, passwordStrength } from '@/lib/auth';
+import { authError, authUrl, isEmail, passwordStrength, resetSendFailed } from '@/lib/auth';
 import { haptics } from '@/lib/haptics';
 import { authParamsFromUrl, supabase } from '@/lib/supabase';
 import { useApp } from '@/providers/AppProvider';
@@ -46,7 +46,7 @@ export default function ResetPassword() {
     setBusy(true); setMsg(null);
     const { error } = await supabase.auth.resetPasswordForEmail(a, { redirectTo: authUrl('/reset-password') });
     setBusy(false);
-    setMsg(error && error.status === 429 ? { tone: 'danger', text: authError(error) } : { tone: 'success', text: t.auth.forgotSent(a) });
+    setMsg(resetSendFailed(error) ? { tone: 'danger', text: authError(error) } : { tone: 'success', text: t.auth.forgotSent(a) });
   }
 
   const canSet = !!session && !linkFailed && !saved;

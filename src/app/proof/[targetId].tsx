@@ -2,9 +2,10 @@ import { CameraView, useCameraPermissions, type CameraType, type FlashMode } fro
 import { fmtNumber, lang, t } from '@/i18n';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
+import * as WebBrowser from 'expo-web-browser';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, Image, Linking, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Image, Linking, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Badge } from '@/components/Badge';
 import { Button, IconButton } from '@/components/Button';
@@ -20,6 +21,7 @@ import { evidenceResize } from '@/shared/imageSize';
 import { api, type CaptureSession, type EvidenceKind, type Level, type Target, type VerdictResult } from '@/data';
 import { level as levelInfo } from '@/lib/levels';
 import { errorText } from '@/lib/errors';
+import { config } from '@/lib/config';
 import { haptics } from '@/lib/haptics';
 import { useNow, useReduceMotion } from '@/lib/hooks';
 import { ApiError } from '@/lib/supabase';
@@ -206,8 +208,16 @@ function Capture({ target, tz, onShot, step }: { target: Target | null; tz?: str
   const [facing, setFacing] = useState<CameraType>('back');
   const [flash, setFlash] = useState<FlashMode>('off');
   const [busy, setBusy] = useState(false);
+  // Asked at least once and still refused. Browsers report canAskAgain=true even when the site is blocked, and
+  // have no Settings to open, so without this the "Allow camera" button silently did nothing on a second tap.
+  const [refused, setRefused] = useState(false);
   const now = useNow(1000);
   const closes = target ? windowOf(target.due_at).closesAt : null;
+
+  async function ask() {
+    const r = await requestPermission().catch(() => null);
+    if (!r?.granted) { setRefused(true); haptics.error(); }
+  }
 
   async function shoot() {
     if (!cam.current || !ready || busy) return;
@@ -229,15 +239,24 @@ function Capture({ target, tz, onShot, step }: { target: Target | null; tz?: str
     return (
       <Screen glow="violet" scroll={false} contentStyle={{ justifyContent: 'center' }}
         footer={<>
-          {permission.canAskAgain
-            ? <Button label={t.proof.allowCamera} icon="Camera" onPress={requestPermission} />
-            : <Button label={t.proof.openSettings} icon="Settings" onPress={() => Linking.openSettings()} />}
+          {Platform.OS === 'web'
+            ? (refused
+              ? <Button label={t.proof.reloadAfterAllow} icon="Retry" onPress={() => { if (typeof window !== 'undefined') window.location.reload(); }} />
+              : <Button label={t.proof.allowCamera} icon="Camera" onPress={ask} />)
+            : permission.canAskAgain && !refused
+              ? <Button label={t.proof.allowCamera} icon="Camera" onPress={ask} />
+              : <Button label={t.proof.openSettings} icon="Settings" onPress={() => Linking.openSettings()} />}
           <Button kind="ghost" label={t.common.notNow} onPress={() => goBack()} />
         </>}>
         <View style={{ gap: 12, alignItems: 'center' }}>
           <Icon name="Camera" size={40} tint={color.accent.glow} />
           <T variant="h2" align="center">{t.proof.cameraTitle}</T>
           <T tone="secondary" align="center">{t.proof.cameraBody}</T>
+          {refused ? (
+            <T tone="secondary" align="center" testID="camera-refused" accessibilityRole="alert">
+              {Platform.OS === 'web' ? t.proof.cameraBlockedWeb : t.proof.cameraBlockedApp}
+            </T>
+          ) : null}
         </View>
       </Screen>
     );
@@ -330,6 +349,11 @@ function Review({ target, tz, level, shots, notice, onRetakeAll, onAddScreenshot
       <Button label={t.proof.submit} icon="Sparkle" onPress={onSubmit} disabled={missingShot || (closes !== null && now > closes + 60_000)} />
       <Button kind="glass" label={req.live > 1 ? t.proof.retakeAll : t.proof.retake} icon="Retry" onPress={onRetakeAll} />
       <T variant="caption" tone="tertiary" align="center">{t.proof.cantEdit}</T>
+      {/* AI-processing notice, shown before every submission (GDPR transparency); links the policy once it exists. */}
+      <T variant="caption" tone="tertiary" align="center" testID="proof-ai-notice">
+        {t.proof.aiNotice}
+        {config.privacyUrl ? <>{' '}<T variant="caption" tone="secondary" onPress={() => WebBrowser.openBrowserAsync(config.privacyUrl)} accessibilityRole="link">{t.proof.aiNoticePrivacy}</T></> : null}
+      </T>
     </>}>
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         <IconButton icon="ChevronLeft" label={t.proof.retake} onPress={onRetakeAll} />

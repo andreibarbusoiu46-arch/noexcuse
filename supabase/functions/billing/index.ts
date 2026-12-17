@@ -9,7 +9,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.118.0";
 import { adminClient, env, fail, json, requireUser, withCors } from "../_shared/http.ts";
 import { isInternal } from "../_shared/internal.ts";
-import { fetchSnapshot, isLiveKey, liveKeyBlocked, PRICE_LOOKUP_KEY, stripe, StripeError, stripeKey, TRIAL_DAYS, WEBHOOK_EVENTS } from "../_shared/stripe.ts";
+import { expireOpenCheckouts, fetchSnapshot, isLiveKey, liveKeyBlocked, type OpenSession, planCheckout, PRICE_LOOKUP_KEY, stripe, StripeError, stripeKey, TRIAL_DAYS, WEBHOOK_EVENTS } from "../_shared/stripe.ts";
 
 const APP_URL = () => (Deno.env.get("APP_URL") ?? "https://noexcuse.vercel.app").replace(/\/$/, "");
 type Price = { id: string; unit_amount: number; currency: string; recurring?: { interval: string }; product?: { name?: string } | string };
@@ -147,6 +147,14 @@ Deno.serve(withCors(async (req) => {
       const price = await findPrice(key);
       if (!price) return fail(503, "billing_not_configured", "Payments aren’t set up yet. Try again later.");
       const customer = await customerFor(db, key, user.id);
+      // One open Checkout per customer: reuse a fresh one (double click), expire the rest (see planCheckout).
+      const open = await stripe<{ data: OpenSession[] }>(key, "GET", "/checkout/sessions", { customer, status: "open", limit: 20 });
+      const plan = planCheckout(open.data, Math.floor(Date.now() / 1000));
+      if (plan.reuse) {
+        await expireOpenCheckouts(key, customer, plan.reuse.id);
+        return json(200, { url: plan.reuse.url, trial_days: (await trialEligible(db, user.id)) ? TRIAL_DAYS : null, reused: true });
+      }
+      if (plan.expire.length) await expireOpenCheckouts(key, customer);
       const trial = await trialEligible(db, user.id);
       const session = await stripe<{ url: string }>(key, "POST", "/checkout/sessions", {
         mode: "subscription", customer, client_reference_id: user.id,
@@ -160,7 +168,7 @@ Deno.serve(withCors(async (req) => {
         metadata: { user_id: user.id },
         success_url: `${APP_URL()}/billing?checkout=success`,
         cancel_url: `${APP_URL()}/paywall?checkout=cancelled`,
-      }, { idempotencyKey: `checkout-${user.id}-${Math.floor(Date.now() / 60_000)}` });
+      }, { idempotencyKey: `checkout-${user.id}-${crypto.randomUUID()}` });
       return json(200, { url: session.url, trial_days: trial ? TRIAL_DAYS : null });
     }
 

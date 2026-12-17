@@ -111,3 +111,41 @@ export async function fetchSnapshot(key: string, subscriptionId: string, eventCr
   const sub = await stripe<Sub>(key, "GET", `/subscriptions/${encodeURIComponent(subscriptionId)}`, { expand: ["latest_invoice"] });
   return snapshot(sub, eventCreated);
 }
+
+/**
+ * A delivery of an event id already claimed. Processing is idempotent (the subscription is re-read from Stripe and
+ * saved only if newer), so the only cost of processing twice is one Stripe read. A claim younger than this is
+ * probably a parallel delivery still running: answer "duplicate". An older claim may belong to a run that crashed
+ * or timed out before answering (Stripe then retries, minutes later): process it again instead of dropping it.
+ */
+export const STRIPE_REPROCESS_AFTER_MS = 60_000;
+export function reprocessClaimed(claimedAtIso: string | null | undefined, nowMs: number): boolean {
+  if (!claimedAtIso) return true; // claim row gone (the failed run released it): process
+  const at = Date.parse(claimedAtIso);
+  return Number.isNaN(at) || nowMs - at >= STRIPE_REPROCESS_AFTER_MS;
+}
+
+/**
+ * One open Checkout per customer. Without this, a user with two tabs (or a stale link) could complete two sessions:
+ * two subscriptions billed in parallel and, after cancelling the first, a second free trial. A session opened in the
+ * last REUSE_CHECKOUT_S seconds (a double click, a reload) is reused; every other open one is expired.
+ */
+export const REUSE_CHECKOUT_S = 600;
+export type OpenSession = { id: string; url: string | null; created: number; status?: string };
+export function planCheckout(open: OpenSession[], nowSec: number): { reuse: OpenSession | null; expire: string[] } {
+  const live = open.filter((s) => (s.status ?? "open") === "open").sort((a, b) => b.created - a.created);
+  const reuse = live.find((s) => s.url && nowSec - s.created < REUSE_CHECKOUT_S) ?? null;
+  return { reuse, expire: live.filter((s) => s !== reuse).map((s) => s.id) };
+}
+/** Expire a customer's open Checkout sessions except `keep`. Best effort: a session that already finished is fine. */
+export async function expireOpenCheckouts(key: string, customer: string, keep: string | null = null): Promise<string[]> {
+  const list = await stripe<{ data: OpenSession[] }>(key, "GET", "/checkout/sessions", { customer, status: "open", limit: 20 });
+  const done: string[] = [];
+  for (const s of list.data) {
+    if (s.id === keep) continue;
+    try { await stripe(key, "POST", `/checkout/sessions/${encodeURIComponent(s.id)}/expire`); done.push(s.id); } catch (e) {
+      if (!(e instanceof StripeError && e.status === 400)) throw e; // 400: no longer open (completed or expired)
+    }
+  }
+  return done;
+}

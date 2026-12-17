@@ -78,8 +78,10 @@ export class LlmError extends Error {
 export interface LlmConfig {
   provider: Provider; model: string; apiKey: string;
   /**
-   * Optional (GEMINI_FALLBACK_MODEL): used only for the LAST attempt, and only after the main model failed with an
-   * outage, overload, rate limit or timeout. Never after a quota, auth or bad-request error.
+   * Optional (GEMINI_FALLBACK_MODEL): after the model just tried failed with an outage, overload, rate limit, timeout
+   * or network error, the next attempt goes to the other model (main ↔ fallback), so an overload of one model does
+   * not use up the retries. Never after a quota, auth or bad-request error; never more than maxAttempts requests.
+   * A fallback the API refuses as a bad request (e.g. a retired model name: 404) is dropped for the rest of the call.
    */
   fallbackModel?: string;
 }
@@ -308,6 +310,14 @@ export interface CallOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
+/** Failures that say "this model is busy or unreachable right now", not "this request is wrong". */
+export const TRANSIENT: readonly LlmErrorCode[] = ["server", "timeout", "rate_limit", "network"];
+/** The model to try after a transient failure of `current`: the other one, when a usable fallback exists. */
+export function nextModel(cfg: LlmConfig, current: string, fallbackOk: boolean): string {
+  if (!cfg.fallbackModel || !fallbackOk) return cfg.model;
+  return current === cfg.model ? cfg.fallbackModel : cfg.model;
+}
+
 export async function llmCall(req: LlmRequest, opts: CallOptions = {}): Promise<LlmResult> {
   const cfg = opts.config ?? llmConfig(req.feature);
   const doFetch = opts.fetchImpl ?? fetch;
@@ -316,16 +326,18 @@ export async function llmCall(req: LlmRequest, opts: CallOptions = {}): Promise<
   const started = Date.now();
   let dialect: "json" | "legacy" = "json";
   let last: LlmError | null = null;
+  let fallbackOk = !!cfg.fallbackModel;
+  let current: string = cfg.model;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 40_000);
     let usage: Usage | undefined;
-    // The last attempt may switch to the fallback model, but only after a transient failure of the main one.
+    // Rotate after a transient failure: overloads hit one model's capacity, the other model is a separate pool.
     const prev: LlmError | null = last;
-    const useFallback: boolean = !!cfg.fallbackModel && maxAttempts > 1 && attempt === maxAttempts && prev !== null &&
-      ["server", "timeout", "rate_limit", "network"].includes(prev.code);
-    const model: string = useFallback ? cfg.fallbackModel! : cfg.model;
+    if (prev && TRANSIENT.includes(prev.code)) current = nextModel(cfg, current, fallbackOk);
+    if (!fallbackOk) current = cfg.model;
+    const model: string = current;
     try {
       let text: string;
       if (cfg.provider === "gemini") {
@@ -387,6 +399,12 @@ export async function llmCall(req: LlmRequest, opts: CallOptions = {}): Promise<
         ? new LlmError("timeout", "request timed out", true)
         : new LlmError("network", e instanceof Error ? e.message.slice(0, 120) : "network error", true);
       last = new LlmError(err.code, err.message, err.retryable, err.status, cfg.provider, model, usage ?? err.usage, attempt);
+      // A misconfigured fallback (retired or misspelt model) must not end the call: drop it, go on with the main model.
+      if (fallbackOk && model === cfg.fallbackModel && err.code === "bad_request" && attempt < maxAttempts) {
+        fallbackOk = false;
+        console.warn(`llm: fallback model ${model} refused (${err.message.slice(0, 80)}); continuing with ${cfg.model}`);
+        continue;
+      }
       if (!err.retryable || attempt >= maxAttempts) break;
       const hinted = (e as { retryAfterMs?: number }).retryAfterMs;
       await sleep(hinted != null ? Math.min(hinted, 8000) : backoffMs(attempt));

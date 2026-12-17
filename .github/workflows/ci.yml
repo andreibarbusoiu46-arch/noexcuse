@@ -48,6 +48,8 @@ jobs:
         with:
           deno-version: v2.x
       - run: deno test --allow-env --allow-read=supabase/functions/tests/fixtures --no-lock --node-modules-dir=none supabase/functions/tests
+      # App helpers (src/lib) with react-native stubbed: auth messages users see.
+      - run: deno test --allow-env --no-lock --node-modules-dir=none --unstable-sloppy-imports --import-map=tests/app/import_map.json tests/app
 
   database:
     name: Database tests
@@ -91,6 +93,7 @@ jobs:
           sleep 1
           node e2e/journeys.cjs http://localhost:8095 /tmp/nx-e2e
           node e2e/sweep.cjs http://localhost:8095 /tmp/nx-e2e ci
+          node e2e/devices.cjs http://localhost:8095 /tmp/nx-e2e/devices
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
