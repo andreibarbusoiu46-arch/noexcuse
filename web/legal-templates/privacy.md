@@ -18,7 +18,7 @@ Score history; appeals; Coach messages; partner invitations; notification settin
 [[Lawyer to write.]]
 Technical facts (to verify): to check a proof, its photos and the commitment's details are sent to Google's Gemini
 API (again if the user appeals); Coach messages and progress are sent to the same API. The verdict affects the
-Discipline Score (VERIFIED +50, failed −100). A rejected proof can be appealed once. [[Confirm Gemini paid tier /
+Discipline Score (VERIFIED +50, failed −100). A rejected proof can be appealed once, by Premium members, within the appeal window. [[Confirm Gemini paid tier /
 data-use terms, and whether Art. 22 applies.]]
 
 ## Who receives the data (processors)

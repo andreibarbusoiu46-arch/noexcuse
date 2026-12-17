@@ -15,7 +15,7 @@ after a [[confirm: 3-day]] free trial; it can be cancelled in Settings → manag
 for EU consumers and how it applies to the trial.]]
 
 ## Proofs, AI verification and the Discipline Score
-[[Lawyer to write: that verdicts are automated, can be wrong, can be appealed once, and what the score is/is not.]]
+[[Lawyer to write: that verdicts are automated, can be wrong, can be appealed once by Premium members, and what the score is/is not.]]
 
 ## Acceptable use and user content
 [[Lawyer to write: rules for photos and other content, licence needed to run the service, removal.]]
